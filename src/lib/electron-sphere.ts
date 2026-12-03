@@ -29,6 +29,17 @@ export interface ElectronSphereParams {
   qCutNm: number;
   nz: number;
   phi0?: number;
+  /**
+   * Refractive index of the host the sphere sits in, and that the electron
+   * flies through. Real and >= 1; 1 (the default) is vacuum, which is what this
+   * module computed before. The host enters as eps_h = nHost^2 in the wavenumber
+   * k_h, the impedance z_h = Z0/nHost, the Mie coefficients, and — the part that
+   * is easy to miss — the electron's own coupling coefficients, through the
+   * in-medium beta_h = nHost*beta and gamma_h = 1/sqrt(1 - eps_h*beta^2).
+   * García de Abajo, PRB 59, 3095 (1999), Appendix A, notes that those
+   * coefficients are frequency-independent only when the electron is in vacuum.
+   */
+  nHost?: number;
 }
 
 export interface ElectronSpectrum {
@@ -44,6 +55,26 @@ export interface ElectronSpectrum {
   clMagnetic: Float64Array;
   eelsMultipoles: Float64Array[];
   clMultipoles: Float64Array[];
+  /**
+   * True when n_host * beta >= 1, i.e. the electron is above the Cherenkov
+   * threshold in the host. Every channel is NaN in that case: the model does not
+   * cover a radiating electron, so it declines rather than guess. The threshold
+   * is beta = 1/n_host — 175 keV in glass, 265 keV in water.
+   */
+  cherenkov: boolean;
+  /**
+   * True when the beam passes through the sphere (impact < radius) AND a host
+   * is set (nHost != 1). Every EELS channel is NaN in that case; CL is
+   * unaffected and still returned.
+   *
+   * Measured against MNPBEM's retarded BEM for a lossless sphere, where EELS
+   * and CL must coincide and the bulk term vanishes on both sides: the CL
+   * channel agreed to 1.0-4.5 %, while EELS was off by 108-246 % and came out
+   * negative. The defect sits in the Begrenzung term, which very nearly
+   * cancels the surface term instead of correcting it. Withheld rather than
+   * plotted until that is resolved.
+   */
+  eelsUnavailable: boolean;
 }
 
 interface SpectrumPoint {
@@ -287,34 +318,45 @@ function riccatiHPrime(ell: number, x: C): C {
   return cadd(sphH1(ell, x), cmul(x, sphH1Prime(ell, x)));
 }
 
-function mieTCoefficients(ell: number, eps: C, k0: number, radiusM: number): TCoeffs {
-  const x0 = c(k0 * radiusM);
+/**
+ * T-matrix of a sphere of permittivity `eps` embedded in a host of permittivity
+ * `epsH`, both non-magnetic. `k0` is the VACUUM wavenumber: the sphere's and the
+ * host's follow as sqrt(eps)*k0 and sqrt(epsH)*k0, which is how the reference
+ * codes define k1 and k2. At epsH = 1 every entry reduces to the vacuum form
+ * this function had before.
+ */
+function mieTCoefficients(ell: number, eps: C, k0: number, radiusM: number, epsH: number): TCoeffs {
+  const nH = Math.sqrt(epsH);
+  const x2 = c(nH * k0 * radiusM);                 // host side  (k2 * a)
   const sqrtEps = csqrt(eps);
-  const x = cscale(sqrtEps, k0 * radiusM);
+  const x1 = cscale(sqrtEps, k0 * radiusM);        // sphere side (k1 * a)
 
-  const j0 = sphJ(ell, x0);
-  const j = sphJ(ell, x);
-  const h0 = sphH1(ell, x0);
-  const h = sphH1(ell, x);
+  const j2 = sphJ(ell, x2);
+  const j1 = sphJ(ell, x1);
+  const h2 = sphH1(ell, x2);
+  const h1 = sphH1(ell, x1);
 
-  const psi0p = riccatiJPrime(ell, x0);
-  const psip = riccatiJPrime(ell, x);
-  const xi0p = riccatiHPrime(ell, x0);
-  const xip = riccatiHPrime(ell, x);
+  const dj2 = riccatiJPrime(ell, x2);
+  const dj1 = riccatiJPrime(ell, x1);
+  const dh2 = riccatiHPrime(ell, x2);
+  const dh1 = riccatiHPrime(ell, x1);
 
-  const denomE = csub(cmul(h0, psip), cmul(cmul(eps, xi0p), j));
-  const denomM = csub(cmul(h0, psip), cmul(xi0p, j));
-  const negIOverX0 = c(0, -1 / (k0 * radiusM));
+  // mu1 = mu2 = 1: both media non-magnetic, so every mu factor drops out.
+  const denomE = csub(cscale(cmul(h2, dj1), epsH), cmul(cmul(eps, dh2), j1));
+  const denomM = csub(cmul(h2, dj1), cmul(dh2, j1));
+  const negIx1 = cdiv(c(0, -1), x1);
+  const negIx2 = cdiv(c(0, -1), x2);
+  const sqrtE1E2 = csqrt(cscale(eps, epsH));
 
   return {
-    TE22: cdiv(csub(cmul(cmul(eps, j), psi0p), cmul(psip, j0)), denomE),
-    TM22: cdiv(csub(cmul(j, psi0p), cmul(psip, j0)), denomM),
-    TE21: cdiv(cscale(cmul(c(0, -1 / (k0 * radiusM)), sqrtEps), 1), denomE),
-    TM21: cdiv(negIOverX0, denomM),
-    TE11: cdiv(csub(cmul(cmul(eps, xi0p), h), cmul(h0, xip)), denomE),
-    TM11: cdiv(csub(cmul(xi0p, h), cmul(h0, xip)), denomM),
-    TE12: cdiv(negIOverX0, denomE),
-    TM12: cdiv(cdiv(negIOverX0, sqrtEps), denomM),
+    TE22: cdiv(csub(cmul(cmul(j1, dj2), eps), cscale(cmul(j2, dj1), epsH)), denomE),
+    TM22: cdiv(csub(cmul(j1, dj2), cmul(j2, dj1)), denomM),
+    TE21: cdiv(cmul(negIx2, sqrtE1E2), denomE),
+    TM21: cdiv(negIx2, denomM),
+    TE11: cdiv(csub(cmul(cmul(h1, dh2), eps), cscale(cmul(h2, dh1), epsH)), denomE),
+    TM11: cdiv(csub(cmul(h1, dh2), cmul(h2, dh1)), denomM),
+    TE12: cdiv(cmul(negIx1, sqrtE1E2), denomE),
+    TM12: cdiv(negIx1, denomM),
   };
 }
 
@@ -431,6 +473,17 @@ function gammaMedium(eps: C, beta: number): C {
   return cInv(csqrt(arg));
 }
 
+/** Every channel NaN: drawLine-style consumers break the curve rather than plot a fiction. */
+function cherenkovPoint(lmax: number): SpectrumPoint {
+  const n = Math.max(1, Math.min(18, Math.round(lmax)));
+  return {
+    eelsTotal: NaN, eelsSurface: NaN, eelsBulk: NaN, eelsBegrenzung: NaN,
+    eelsElectric: NaN, eelsMagnetic: NaN,
+    clTotal: NaN, clElectric: NaN, clMagnetic: NaN,
+    eelsByL: new Array(n).fill(NaN), clByL: new Array(n).fill(NaN),
+  };
+}
+
 function point(
   energyEv: number,
   eps: C,
@@ -444,20 +497,39 @@ function point(
     beta: Math.max(0.02, Math.min(0.95, paramsInput.beta)),
     impactNm: Math.max(0.1, paramsInput.impactNm),
     qCutNm: Math.max(1e-4, paramsInput.qCutNm),
+    nHost: Math.max(1e-6, paramsInput.nHost ?? 1),
   };
   const omega = energyEv * E_CHARGE / HBAR_JS;
-  const k0 = omega / C0;
+  const k0 = omega / C0;                       // vacuum wavenumber
+  const nH = params.nHost;
+  const epsH = nH * nH;
+  const kH = nH * k0;                          // wavenumber in the host (k2)
+  const zH = Z0 / nH;                          // impedance of the host (z2)
   const sqrtEps = csqrt(eps);
-  const k = cscale(sqrtEps, k0);
-  const gamma = gammaMedium(eps, params.beta);
-  const gamma0 = 1 / Math.sqrt(1 - params.beta * params.beta);
+  const k = cscale(sqrtEps, k0);               // wavenumber in the sphere (k1)
+  const gamma = gammaMedium(eps, params.beta);         // inside the sphere (gamma1)
+  /* In-medium kinematics. The electron sees the host, so its evanescent field
+     decays with gamma_h, and its coupling coefficients are built from
+     beta_h = n_h*beta rather than beta — PRB 59, 3095, Appendix A, where
+     beta = kv/omega and gamma = 1/sqrt(1-beta^2) are defined for the medium the
+     electron moves in. At n_h = 1 both collapse to the vacuum values. */
+  const betaH = params.beta * nH;
+  const gammaH = 1 / Math.sqrt(1 - betaH * betaH);
+  /* Above the Cherenkov threshold (eps_h*beta^2 >= 1) gamma_h is imaginary and
+     this formulation stops describing the problem: the electron's field is no
+     longer evanescent in the host, it radiates. The reference codes carry no
+     guard, and checked against them at eps2 = 2.25, beta = 0.7 (eps_h*beta^2 =
+     1.10) they return a NEGATIVE loss probability for a lossless sphere in a
+     lossless host, where EELS must equal CL and both must be positive. So this
+     is not a regime to approximate — refuse it, and let the caller say why. */
+  if (!(betaH < 1) || !Number.isFinite(gammaH)) return cherenkovPoint(params.lmax);
   const radiusM = params.radiusNm * 1e-9;
   const bM = params.impactNm * 1e-9;
   const quad = pathQuadrature(bM, radiusM, params.nz);
 
   const prefEel = E_CHARGE / (Math.PI * HBAR_JS * omega);
-  const prefCommon = c(0, k0 * k0 * E_CHARGE / (EPS0 * omega));
-  const kArg = omega * bM / (params.beta * C0 * gamma0);
+  const prefCommon = c(0, kH * kH * E_CHARGE / (epsH * EPS0 * omega));
+  const kArg = omega * bM / (params.beta * C0 * gammaH);
 
   let surfSum: C = [0, 0];
   let surfESum: C = [0, 0];
@@ -472,29 +544,31 @@ function point(
   const clByL = new Array(params.lmax).fill(0);
 
   for (let ell = 1; ell <= params.lmax; ell++) {
-    const T = mieTCoefficients(ell, eps, k0, radiusM);
+    const T = mieTCoefficients(ell, eps, k0, radiusM, epsH);
     const sqrtL = Math.sqrt(ell * (ell + 1));
 
     for (let m = -ell; m <= ell; m++) {
-      const M = mLm(ell, m, params.beta, gamma0);
-      const N = nLm(ell, m, params.beta, gamma0);
+      const M = mLm(ell, m, betaH, gammaH);
+      const N = nLm(ell, m, betaH, gammaH);
       const Km = Math.max(0, besselK(Math.abs(m), [Math.max(kArg, 1e-9), 0])[0]);
-      const ih = pathIntegrals(ell, m, c(k0), omega, params, bM, quad, 'h');
+      const ih = pathIntegrals(ell, m, c(kH), omega, params, bM, quad, 'h');
       const ij = pathIntegrals(ell, m, k, omega, params, bM, quad, 'j');
-      const iair = pathIntegrals(ell, m, c(k0), omega, params, bM, quad, 'j');
+      // the free-electron field along the internal segment, evaluated in the
+      // HOST (her e01_host/h01_host): regular Bessel at k2, not at k1.
+      const iair = pathIntegrals(ell, m, c(kH), omega, params, bM, quad, 'j');
       const phaseM = cexp(c(0, -m * params.phi0));
 
       const b0II = cscale(
-        cmul(prefCommon, cmul(phaseM, csub(cscale(M, Km), cmul(c(0, k0), ih.yPlus)))),
+        cmul(prefCommon, cmul(phaseM, csub(cscale(M, Km), cmul(c(0, kH), ih.yPlus)))),
         -m / sqrtL,
       );
       const a0II = cscale(
-        cmul(prefCommon, cmul(phaseM, csub(cscale(N, Km / (params.beta * gamma0)), cmul(c(0, 1 / bM), ih.fPlus)))),
+        cmul(prefCommon, cmul(phaseM, csub(cscale(N, Km / (betaH * gammaH)), cmul(c(0, 1 / bM), ih.fPlus)))),
         1 / sqrtL,
       );
       const b0I = cscale(cmul(prefCommon, cmul(phaseM, cmul(c(0, 1), cmul(k, ij.yPlus)))), -m / sqrtL);
       const a0I = cscale(cmul(prefCommon, cmul(phaseM, cmul(c(0, 1), cscale(ij.fPlus, 1 / bM)))), 1 / sqrtL);
-      const b0IAir = cscale(cmul(prefCommon, cmul(phaseM, cmul(c(0, k0), iair.yPlus))), -m / sqrtL);
+      const b0IAir = cscale(cmul(prefCommon, cmul(phaseM, cmul(c(0, kH), iair.yPlus))), -m / sqrtL);
       const a0IAir = cscale(cmul(prefCommon, cmul(phaseM, cmul(c(0, 1), cscale(iair.fPlus, 1 / bM)))), 1 / sqrtL);
 
       const aI = cadd(cmul(T.TE11, a0I), cmul(T.TE21, a0II));
@@ -504,11 +578,11 @@ function point(
 
       const expCancel = cexp(c(0, m * params.phi0));
       const surfM = cscale(
-        cmul(cmul(bII, expCancel), csub(cmul(c(0, -Km / k0), cconj(M)), ih.yMinus)),
+        cmul(cmul(bII, expCancel), csub(cmul(c(0, -Km / kH), cconj(M)), ih.yMinus)),
         m / sqrtL,
       );
       const surfE = cscale(
-        cmul(cmul(aII, expCancel), csub(cmul(c(0, -Km / (k0 * params.beta * gamma0)), cconj(N)), cscale(ih.fMinus, 1 / (k0 * bM)))),
+        cmul(cmul(aII, expCancel), csub(cmul(c(0, -Km / (kH * betaH * gammaH)), cconj(N)), cscale(ih.fMinus, 1 / (kH * bM)))),
         -1 / sqrtL,
       );
       surfMSum = cadd(surfMSum, surfM);
@@ -517,7 +591,7 @@ function point(
 
       const begrM = cscale(cmul(expCancel, csub(cmul(bI, ij.yMinus), cmul(b0II, iair.yMinus))), m / sqrtL);
       const begrE = cscale(
-        cmul(expCancel, csub(cdiv(cmul(aI, ij.fMinus), cscale(k, bM)), cscale(cmul(a0II, iair.fMinus), 1 / (k0 * bM)))),
+        cmul(expCancel, csub(cdiv(cmul(aI, ij.fMinus), cscale(k, bM)), cscale(cmul(a0II, iair.fMinus), 1 / (kH * bM)))),
         -1 / sqrtL,
       );
       begrMSum = cadd(begrMSum, begrM);
@@ -525,8 +599,8 @@ function point(
       begrSum = cadd(begrSum, cadd(begrM, begrE));
       eelsByLComplex[ell - 1] = cadd(eelsByLComplex[ell - 1], cadd(cadd(surfM, surfE), cadd(begrM, begrE)));
 
-      const clE = cabs2(aII) / (Math.PI * HBAR_JS * omega * Z0 * k0 * k0);
-      const clM = cabs2(bII) / (Math.PI * HBAR_JS * omega * Z0 * k0 * k0);
+      const clE = cabs2(aII) / (Math.PI * HBAR_JS * omega * zH * kH * kH);
+      const clM = cabs2(bII) / (Math.PI * HBAR_JS * omega * zH * kH * kH);
       clElectric += clE;
       clMagnetic += clM;
       clSum += clE + clM;
@@ -611,6 +685,17 @@ export function computeElectronSphereSpectrum(
     for (let ell = 0; ell < lmax; ell++) clMultipoles[ell][i] = p.clByL[ell] ?? 0;
   }
 
+  /* Through the sphere with a host: withhold every loss channel. See the
+     doc comment on ElectronSpectrum.eelsUnavailable for the measurement. CL is
+     left alone — it was the channel that survived the BEM comparison. Done here
+     rather than in point() so it also empties the CSV export's eels_* columns,
+     which read these arrays. */
+  const eelsUnavailable = (params.nHost ?? 1) !== 1 && params.impactNm < params.radiusNm;
+  if (eelsUnavailable) {
+    for (const a of [eelsTotal, eelsSurface, eelsBulk, eelsBegrenzung, eelsElectric, eelsMagnetic]) a.fill(NaN);
+    for (const a of eelsMultipoles) a.fill(NaN);
+  }
+
   return {
     energy,
     eelsTotal,
@@ -624,6 +709,10 @@ export function computeElectronSphereSpectrum(
     clMagnetic,
     eelsMultipoles,
     clMultipoles,
+    /* beta and n_host are both frequency-independent, so the whole spectrum is
+       either inside the model's reach or outside it — there is no partial case. */
+    cherenkov: !(Math.max(0.02, Math.min(0.95, params.beta)) * Math.max(1e-6, params.nHost ?? 1) < 1),
+    eelsUnavailable,
   };
 }
 

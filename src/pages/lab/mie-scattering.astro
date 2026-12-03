@@ -745,6 +745,7 @@ const miePresets = [
           <li><span class="ref-index">[5]</span><span>L. Meng, R. Yu, M. Qiu &amp; F. J. Garc&iacute;a de Abajo, <em>Plasmonic nano-oven by concatenation of multishell photothermal enhancement</em> (Thermal view), ACS Nano <strong>11</strong>, 7915&ndash;7924 (2017), <a href="https://doi.org/10.1021/acsnano.7b02426" target="_blank" rel="noopener">doi:10.1021/acsnano.7b02426</a>.</span></li>
           <li><span class="ref-index">[6]</span><span>Y. S. Kim, P. T. Leung &amp; T. F. George, <em>Classical decay rates for molecules in the presence of a spherical surface: A complete treatment</em>, Surf. Sci. <strong>195</strong>, 1 (1988), <a href="https://doi.org/10.1016/0039-6028(88)90776-5" target="_blank" rel="noopener">doi:10.1016/0039-6028(88)90776-5</a>.</span></li>
           <li><span class="ref-index">[7]</span><span>C. Wyman, P.-P. Sloan &amp; P. Shirley, <em>Simple analytic approximations to the CIE XYZ color matching functions</em> (Apparent color), J. Comput. Graph. Tech. <strong>2</strong>, 1&ndash;11 (2013), <a href="https://jcgt.org/published/0002/02/01/" target="_blank" rel="noopener">jcgt.org/published/0002/02/01</a>.</span></li>
+          <li><span class="ref-index">[8]</span><span>P. E. Stamatopoulou, C. Maciel-Escudero, N. A. Mortensen, C. Rockstuhl &amp; C. Tserkezis, <em>Analytic methods in electron energy-loss and cathodoluminescence spectroscopy of planar and spherical nanostructures: tutorial</em>, J. Opt. Soc. Am. B <strong>42</strong>, 1620 (2025), <a href="https://doi.org/10.1364/JOSAB.559215" target="_blank" rel="noopener">doi:10.1364/JOSAB.559215</a>. The electron EELS/CL of a sphere in a host &mdash; aloof and penetrating &mdash; follows the codes published with this tutorial.</span></li>
         </ul>
       </div>
 
@@ -2215,6 +2216,25 @@ initPermalinks({
     }
   }
 
+  /* Through the sphere with a host, the loss channel is withheld (measured
+     against a BEM: CL agreed to 1.0-4.5 %, EELS was off by 108-246 % and came
+     out negative). EELS and Both stop being selectable and CL is forced, so the
+     chart cannot be left showing an empty frame with no explanation. */
+  const elSignalBtn = (v: string) =>
+    document.querySelector<HTMLButtonElement>(`#electron-signal-tabs [data-electron-signal="${v}"]`)!;
+  const eelsBlockedByHost = () =>
+    excitation === 'electron' && isPenetratingElectron() && nhParam.value !== 1;
+  function updateElectronSignalAvailability() {
+    const blocked = eelsBlockedByHost();
+    for (const v of ['eels', 'both']) {
+      const b = elSignalBtn(v);
+      b.disabled = blocked;
+      b.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+      b.title = blocked ? 'Loss spectra through the sphere in a host are disabled — see the note under the chart' : '';
+    }
+    if (blocked && electronSignalTabs.value !== 'cl') electronSignalTabs.select('cl', true);
+  }
+
   const thermalParams = document.getElementById('thermal-params')!;
   const thermalSpectrumWrap = document.getElementById('thermal-spectrum-wrap')!;
   const thermalResultHeader = document.getElementById('thermal-result-header')!;
@@ -2586,9 +2606,21 @@ initPermalinks({
     if (geometry === 'coreshell') geoTabs.select('sphere');
   }, true);
 
+  /** Beam energy at which beta = 1/n, i.e. the Cherenkov threshold in the host. */
+  const cherenkovKeV = (n: number) => (1 / Math.sqrt(1 - 1 / (n * n)) - 1) * 510.998950;
+
   let _theoryNoteKey = '', _notesKey = '';
   function updateTheoryNote() {
-    const key = excitation + '|' + geometry;               // content only depends on mode + geometry
+    // the Cherenkov state is part of the key: it changes the note's content, so
+    // it must not be cached away when beta or n_host crosses the threshold.
+    const beamCherenkov = excitation === 'electron' && nhParam.value * electronBetaParam.value >= 1;
+    // b < R while the EELS channel is on screen: the loss curve there is not
+    // trustworthy (see the note text), so the key carries it and the note says so.
+    const eelsBlocked = !beamCherenkov && eelsBlockedByHost();
+    const eelsThroughSphere = excitation === 'electron' && !beamCherenkov && !eelsBlocked
+      && isPenetratingElectron() && electronSignalTabs.value !== 'cl';
+    const key = excitation + '|' + geometry + '|' + (beamCherenkov ? 'ch' : '')
+      + (eelsBlocked ? 'blk' : '') + (eelsThroughSphere ? 'pen' : '');
     if (key === _theoryNoteKey) return;                    // skip the innerHTML rebuild on every recompute
     _theoryNoteKey = key;
     if (excitation === 'dipole') {
@@ -2596,7 +2628,22 @@ initPermalinks({
       return;
     }
     if (excitation === 'electron') {
-      theoryNote.innerHTML = '<strong>Electron excitation</strong> uses the analytical sphere formalism for EELS and CL&nbsp;[2]. The total EELS signal is split into surface, bulk, and Begrenzung terms; CL can be inspected by multipole order.';
+      theoryNote.innerHTML = eelsBlocked
+        ? `<strong>Loss spectra are disabled here: beam through the sphere, in a host.</strong> `
+          + `Against a boundary-element solution for a lossless sphere &mdash; a case where EELS and CL must coincide &mdash; `
+          + `the CL channel agreed to <b>1.0&ndash;4.5&thinsp;%</b> but the EELS channel was off by <b>108&ndash;246&thinsp;%</b> and came out negative, `
+          + `so the loss channel is withheld rather than plotted <b>while we work on it</b>. CL is unaffected and still shown. `
+          + `Move the beam outside the sphere (b &ge; R), or set n<sub>host</sub>&nbsp;=&nbsp;1, to get the loss spectrum back.`
+        : eelsThroughSphere
+        ? `<strong>Through the sphere (b &lt; R): read CL, not EELS.</strong> `
+          + `Measured against a boundary-element solution for a lossless sphere (&epsilon;&nbsp;=&nbsp;12.25, R&nbsp;=&nbsp;80&nbsp;nm, b&nbsp;=&nbsp;40&nbsp;nm, &beta;&nbsp;=&nbsp;0.25, vacuum and n<sub>host</sub>&nbsp;=&nbsp;1.5), `
+          + `a case where EELS and CL must coincide: <b>CL agreed to 1.0&ndash;4.5&thinsp;%, EELS was off by 108&ndash;246&thinsp;%</b> and came out negative. `
+          + `Move the beam outside the sphere (b &ge; R) for a trustworthy loss spectrum.`
+        : beamCherenkov
+        ? `<strong>No spectrum: the beam is above the Cherenkov threshold in the host.</strong> `
+          + `&beta;&nbsp;n<sub>host</sub>&nbsp;=&nbsp;${(electronBetaParam.value * nhParam.value).toFixed(3)}&nbsp;&ge;&nbsp;1, so the electron's field in the host is no longer evanescent and it radiates &mdash; which this formalism does not describe. `
+          + `Drop &beta; below ${(1 / nhParam.value).toFixed(3)} (about ${cherenkovKeV(nhParam.value).toFixed(0)}&nbsp;keV) or lower n<sub>host</sub>.`
+        : '<strong>Electron excitation</strong> uses the analytical sphere formalism for EELS and CL&nbsp;[2], for a sphere embedded in the host index n<sub>host</sub>. The total EELS signal is split into surface, bulk, and Begrenzung terms; CL can be inspected by multipole order.';
       return;
     }
     theoryNote.innerHTML = geometry === 'coreshell'
@@ -2626,8 +2673,10 @@ initPermalinks({
     if (excitation === 'electron') {
       notesBody.innerHTML = `
         <ul>
-          <li><strong>Electron EELS/CL currently uses the analytical homogeneous-sphere model.</strong></li>
-          <li>For penetrating trajectories, b &lt; R, the bulk and Begrenzung terms depend on q<sub>c</sub> and on the path quadrature. Increase z quadrature and l<sub>max</sub> when checking convergence for small b, large radius, or broad energy ranges.</li>
+          <li><strong>Electron EELS/CL uses the analytical homogeneous-sphere model</strong>, for a sphere embedded in the host index n<sub>host</sub>. The host sets the wavenumber and impedance outside the sphere, enters the Mie coefficients through the relative index, and &mdash; the part that is easy to drop &mdash; rescales the electron's own coupling through &beta;<sub>h</sub>&nbsp;=&nbsp;n<sub>host</sub>&beta; and &gamma;<sub>h</sub>&nbsp;=&nbsp;1/&radic;(1&nbsp;&minus;&nbsp;n<sub>host</sub><sup>2</sup>&beta;<sup>2</sup>).</li>
+          <li>The model holds only below the Cherenkov threshold in the host, <b>&beta;&nbsp;&lt;&nbsp;1/n<sub>host</sub></b> &mdash; about 175&nbsp;keV in glass and 265&nbsp;keV in water. Above it the electron radiates into the host and no spectrum is drawn.</li>
+          <li><strong>CL is validated; EELS is not for penetrating trajectories.</strong> Benchmarking against MNPBEM for a lossless sphere yielded deviations of 1&ndash;4.5&thinsp;% for CL and 108&ndash;246&thinsp;% for EELS, with unphysical negative loss probabilities. EELS is therefore disabled for penetrating trajectories in dielectric hosts and displayed with a warning in vacuum. CL remains available in all cases. Both channels are validated for aloof trajectories (b&nbsp;&ge;&nbsp;R).</li>
+          <li>For b &lt; R the bulk and Begrenzung terms also depend on q<sub>c</sub> and on the path quadrature &mdash; raise the z quadrature and l<sub>max</sub> when checking convergence for small b, large radius, or broad energy ranges.</li>
           <li>q<sub>c</sub> is the bulk momentum cut-off used by the analytical local-response model. Aloof trajectories, b &ge; R, do not use the inside-path bulk contribution.</li>
         </ul>`;
       return;
@@ -3555,8 +3604,11 @@ initPermalinks({
         }
       }
       if (excitation === 'electron') {
+        // nhParam belongs in the signature as much as in the call: without it a
+        // host change left this cache hit and the spectrum never recomputed.
         const sig = [rParam.value, electronBetaParam.value, electronBParam.value, electronLmaxParam.value,
-                     electronQcParam.value, electronNzParam.value, eMin, eMax, dielSig(getDielectric)].join(',');
+                     electronQcParam.value, electronNzParam.value, nhParam.value, eMin, eMax,
+                     dielSig(getDielectric)].join(',');
         if (sig !== electronSig || !electronData) {
           electronData = computeElectronSphereSpectrum(getDielectric, {
             radiusNm: rParam.value,
@@ -3565,6 +3617,7 @@ initPermalinks({
             lmax: Math.round(clampFinite(electronLmaxParam.value, 1, 14, 6)),
             qCutNm: electronQcParam.value,
             nz: Math.round(clampFinite(electronNzParam.value, 8, 160, 64)),
+            nHost: nhParam.value,
           }, eMin, eMax, 96);
           electronSig = sig;
         }
@@ -3898,6 +3951,7 @@ initPermalinks({
   function render() {
     if (!data) return;
     updateExcitationUI();
+    updateElectronSignalAvailability();
     if (viewTabs.value === 'angular') { renderAngular(); return; }
     if (viewTabs.value === 'nearfield') { renderNearField(); return; }
     if (viewTabs.value === 'thermal') { renderThermal(); return; }

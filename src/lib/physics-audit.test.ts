@@ -116,3 +116,48 @@ describe('fit multi-start (audit M4)', () => {
     expect(fit.r2).toBeGreaterThan(0.999);
   });
 });
+
+describe('electron sphere: host medium and the guards it brings', () => {
+  const P = { radiusNm: 80, beta: 0.25, lmax: 6, qCutNm: 0.71, nz: 32 };
+
+  it('the host index actually reaches the spectrum', () => {
+    const vac = computeElectronSphereSpectrum(diel(3.5), { ...P, impactNm: 100, nHost: 1 }, 1.5, 4, 24);
+    const glass = computeElectronSphereSpectrum(diel(3.5), { ...P, impactNm: 100, nHost: 1.5 }, 1.5, 4, 24);
+    // it used to be ignored entirely, which made these two arrays identical
+    const same = vac.clTotal.every((v, i) => v === glass.clTotal[i]);
+    expect(same).toBe(false);
+  });
+
+  it('aloof + lossless satisfies EELS = CL (|t_l|^2 = Im t_l), in vacuum and in a host', () => {
+    for (const nHost of [1, 1.5]) {
+      const s = computeElectronSphereSpectrum(diel(3.5), { ...P, impactNm: 100, nHost }, 1.5, 4, 24);
+      const scale = Math.max(...Array.from(s.eelsTotal).map(Math.abs));
+      for (let i = 0; i < s.eelsTotal.length; i++) {
+        expect(Math.abs(s.eelsTotal[i] - s.clTotal[i]) / scale).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('withholds the loss channel for a penetrating beam in a host, and keeps CL', () => {
+    const s = computeElectronSphereSpectrum(diel(3.5), { ...P, impactNm: 40, nHost: 1.5 }, 1.5, 4, 24);
+    expect(s.eelsUnavailable).toBe(true);
+    expect(Array.from(s.eelsTotal).every(Number.isNaN)).toBe(true);
+    expect(Array.from(s.eelsSurface).every(Number.isNaN)).toBe(true);
+    expect(s.eelsMultipoles.every(a => Array.from(a).every(Number.isNaN))).toBe(true);
+    expect(Array.from(s.clTotal).every(Number.isFinite)).toBe(true);
+    expect(Math.max(...Array.from(s.clTotal))).toBeGreaterThan(0);
+  });
+
+  it('leaves the vacuum penetrating case alone', () => {
+    const s = computeElectronSphereSpectrum(diel(3.5), { ...P, impactNm: 40, nHost: 1 }, 1.5, 4, 24);
+    expect(s.eelsUnavailable).toBe(false);
+    expect(Array.from(s.eelsTotal).every(Number.isFinite)).toBe(true);
+  });
+
+  it('refuses outright above the Cherenkov threshold in the host', () => {
+    const s = computeElectronSphereSpectrum(diel(3.5), { ...P, beta: 0.7, impactNm: 100, nHost: 1.5 }, 1.5, 4, 24);
+    expect(s.cherenkov).toBe(true);                       // 1.5 * 0.7 = 1.05 >= 1
+    expect(Array.from(s.clTotal).every(Number.isNaN)).toBe(true);
+    expect(Array.from(s.eelsTotal).every(Number.isNaN)).toBe(true);
+  });
+});
