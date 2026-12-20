@@ -56,20 +56,36 @@ export const cdivRobust = (a: Complex, b: Complex): Complex => {
 export const csin = (z: Complex): Complex => ({ re: Math.sin(z.re) * Math.cosh(z.im), im: Math.cos(z.re) * Math.sinh(z.im) });
 export const ccos = (z: Complex): Complex => ({ re: Math.cos(z.re) * Math.cosh(z.im), im: -Math.sin(z.re) * Math.sinh(z.im) });
 
-/** Principal square root: Im(√z) carries the sign of Im(z). */
+/**
+ * Principal square root: Im(√z) carries the sign of Im(z).
+ *
+ * Both components come from ONE sqrt, with the other obtained by division.
+ * The textbook pair `sqrt((|z| ± Re z)/2)` is wrong here: when
+ * |Im z| <~ 1.5e-8 |Re z|, hypot rounds to |Re z| and the smaller component
+ * is annihilated -- it returns exactly 0 rather than something small. That is
+ * survivable in the principal root, but csqrtUpper below decides its branch
+ * from that component, so a zeroed value flips the whole root onto the other
+ * sheet: csqrtUpper({1, -1e-8}) gave {+1, 0} where the answer is {-1, +5e-9}.
+ * This is the cancellation-free form from FreeBSD's msun, which is what
+ * numpy's complex sqrt uses, so the two now agree by construction.
+ */
 export function csqrt(z: Complex): Complex {
-  const r = Math.hypot(z.re, z.im), re = Math.sqrt(Math.max(0, (r + z.re) / 2));
-  let im = Math.sqrt(Math.max(0, (r - z.re) / 2));
-  if (z.im < 0) im = -im;
-  return { re, im };
+  if (z.re === 0 && z.im === 0) return { re: 0, im: z.im };
+  const r = Math.hypot(z.re, z.im);
+  if (z.re >= 0) {
+    const t = Math.sqrt((r + z.re) / 2);
+    return { re: t, im: z.im / (2 * t) };
+  }
+  const t = Math.sqrt((r - z.re) / 2);
+  // copysign(t, Im z), which must treat -0 as negative: numpy's
+  // sqrt(-4 - 0i) is -2i, not +2i, and the sign of that zero is the only
+  // thing distinguishing them.
+  const negative = z.im < 0 || Object.is(z.im, -0);
+  return { re: Math.abs(z.im) / (2 * t), im: negative ? -t : t };
 }
 
 /** Upper-half-plane square root (Im ≥ 0) — the physical refractive-index branch. */
 export function csqrtUpper(z: Complex): Complex {
-  const r = Math.hypot(z.re, z.im);
-  let re = Math.sqrt(Math.max(0, (r + z.re) / 2));
-  let im = Math.sqrt(Math.max(0, (r - z.re) / 2));
-  if (z.im < 0) im = -im;
-  if (im < 0) { re = -re; im = -im; }
-  return { re, im };
+  const w = csqrt(z);
+  return w.im < 0 ? { re: -w.re, im: -w.im } : w;
 }

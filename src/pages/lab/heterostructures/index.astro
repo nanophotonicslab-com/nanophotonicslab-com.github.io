@@ -3,6 +3,22 @@ import Layout from '../../../layouts/Layout.astro';
 import ModelInfo from '../../../components/ModelInfo.astro';
 import ToolMeta from '../../../components/ToolMeta.astro';
 import ParamsDrawer from '../../../components/ParamsDrawer.astro';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
+
+/** Build-time KaTeX for the Surface plasmons Notes card: display and inline.
+ *  Same pattern as lab/electrostatics-fd.astro and lab/laser.astro -- the markup
+ *  is injected with set:html, so nothing is typeset in the browser. */
+const eq = (tex: string) => katex.renderToString(tex, { throwOnError: false, displayMode: true });
+const im = (tex: string) => katex.renderToString(tex, { throwOnError: false, displayMode: false });
+/** Symbol glossary: a <dl> of symbol/meaning pairs, as in lab/laser.astro. */
+const defs = (items: [string, string][]) =>
+  '<dl class="note-defs">'
+  + items.map(([sym, text]) => `<dt>${im(sym)}</dt><dd>${text}</dd>`).join('')
+  + '</dl>';
+/** A formula wider than the card scrolls inside its own box, and a scroll
+ *  container has to be reachable from the keyboard (see lab/laser.astro). */
+const eqAttrs = { tabindex: 0, role: 'group', 'aria-label': 'Equation' } as const;
 ---
 
 <Layout title="Heterostructures | Lab" description="Interactive stacking solver for the electromagnetic modes of layered heterostructures: surface plasmons at planar Drude interfaces, with normalized Economou axes and physical unit controls.">
@@ -26,11 +42,11 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       <dt>Assumptions</dt>
       <dd>Infinite, flat, parallel interfaces; isotropic and local dielectric functions; TM polarization for the plasmon branch; metals described by a Drude model &epsilon;(E) = &epsilon;<sub>&infin;</sub> &minus; (&omega;<sub>p</sub>/E)<sup>2</sup>.</dd>
       <dt>Validity</dt>
-      <dd>Exact within the transfer-matrix formalism for any stack of isotropic homogeneous layers. The plasmon dispersion uses the lossless Drude branch.</dd>
+      <dd>Exact within the transfer-matrix formalism for any stack of isotropic homogeneous layers. The plasmon dispersion offers both methods: <em>real</em> is the lossless Drude branch in closed form, <em>complex</em> is the transfer-matrix mode condition with the full dielectric function, which the reflection coefficient, propagation length and confinement length always use.</dd>
       <dt>Limitations</dt>
-      <dd>No in-plane structure or roughness, no spatial dispersion (nonlocality), no absorption in the dispersion-pole branch. The PyRAMIDS module assumes the emitting layer is transparent (LDOS is undefined inside an absorbing source layer).</dd>
+      <dd>No in-plane structure or roughness, no spatial dispersion (nonlocality), no absorption in the real dispersion branch. The PyRAMIDS module assumes the emitting layer is transparent (LDOS is undefined inside an absorbing source layer).</dd>
       <dt>References</dt>
-      <dd>E. N. Economou, Phys. Rev. <strong>182</strong>, 539 (1969); P. Yeh, <em>Optical Waves in Layered Media</em> (Wiley, 1988).</dd>
+      <dd>E. N. Economou, Phys. Rev. <strong>182</strong>, 539 (1969); P. Yeh, <em>Optical Waves in Layered Media</em> (Wiley, 1988); P. A. D. Gon&ccedil;alves and N. M. R. Peres, <em>An Introduction to Graphene Plasmonics</em> (World Scientific, 2016).</dd>
     </dl>
   </ModelInfo>
 
@@ -131,11 +147,15 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
           <div class="param">
             <span class="axis-section-label">Horizontal axis</span>
             <div class="axis-control-row">
-              <span>Parallel momentum</span>
+              <span id="x-quantity-label">Parallel momentum</span>
               <div class="segmented segmented--compact unit-tabs" id="x-unit-tabs" role="radiogroup" aria-label="Horizontal axis unit">
                 <button type="button" class="seg-btn active" data-x-unit="nm" role="radio" aria-checked="true">nm<sup>-1</sup></button>
                 <button type="button" class="seg-btn" data-x-unit="cm" role="radio" aria-checked="false">cm<sup>-1</sup></button>
                 <button type="button" class="seg-btn" data-x-unit="kp" role="radio" aria-checked="false">k/k<sub>p</sub></button>
+              </div>
+              <div class="segmented segmented--compact unit-tabs" id="x-length-unit-tabs" role="radiogroup" aria-label="Horizontal axis length unit" hidden>
+                <button type="button" class="seg-btn active" data-len-unit="nm" role="radio" aria-checked="true">nm</button>
+                <button type="button" class="seg-btn" data-len-unit="um" role="radio" aria-checked="false">&mu;m</button>
               </div>
             </div>
             <div class="range-grid">
@@ -165,11 +185,38 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
         <main class="lab-main">
           <section class="chart-panel card">
             <div class="chart-header">
-              <div>
-                <span class="chart-title" id="chart-title">Surface plasmons dispersion relation</span>
+              <!-- No chart title here: the active view button already names what is plotted,
+                   so a title beside it only repeats itself. The chart's accessible name is
+                   kept in sync with the active view on the canvas instead, so screen-reader
+                   users still get the quantity even though nothing is drawn for it. -->
+              <div class="segmented segmented--compact" id="plot-view-tabs" role="radiogroup" aria-label="Plotted quantity">
+                <button type="button" class="seg-btn active" data-plot-view="dispersion" role="radio" aria-checked="true">Dispersion relation</button>
+                <button type="button" class="seg-btn" data-plot-view="reflection" role="radio" aria-checked="false">Reflection coefficient</button>
+                <button type="button" class="seg-btn" data-plot-view="propagation" role="radio" aria-checked="false">Propagation length</button>
+                <button type="button" class="seg-btn" data-plot-view="confinement" role="radio" aria-checked="false">Confinement length</button>
+              </div>
+              <!-- The per-view choices at the far end of the header. Every control here
+                   keeps its place (invisible and inert) in the views where it means
+                   nothing, and the two that share the top row are stacked in one grid
+                   cell, so the header never changes size and the plot never moves. -->
+              <div class="chart-mode-slot" id="chart-mode-slot">
+                <div class="chart-mode-stack">
+                  <!-- The complex mode condition returns a complex q, so the k axis can
+                       carry either part of it; only the complex method offers the choice. -->
+                  <div class="segmented segmented--compact is-reserved" id="dispersion-part-tabs" role="radiogroup" aria-label="Part of the complex parallel momentum" aria-hidden="true" inert>
+                    <button type="button" class="seg-btn active" data-dispersion-part="re" role="radio" aria-checked="true" aria-label="Real part of k" title="Real part of the in-plane wavevector">Re k</button>
+                    <button type="button" class="seg-btn" data-dispersion-part="im" role="radio" aria-checked="false" aria-label="Imaginary part of k" title="Imaginary part of the in-plane wavevector">Im k</button>
+                  </div>
+                  <!-- Which part of the complex r_p the reflection view colours. -->
+                  <div class="segmented segmented--compact is-reserved" id="rp-part-tabs" role="radiogroup" aria-label="Part of the reflection coefficient" aria-hidden="true" inert>
+                    <button type="button" class="seg-btn" data-rp-part="re" role="radio" aria-checked="false" aria-label="Real part" title="Real part of r_p">Re</button>
+                    <button type="button" class="seg-btn active" data-rp-part="im" role="radio" aria-checked="true" aria-label="Imaginary part" title="Imaginary part of r_p (the loss function)">Im</button>
+                    <button type="button" class="seg-btn" data-rp-part="abs" role="radio" aria-checked="false" aria-label="Modulus" title="Modulus of r_p">|&middot;|</button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="chart-options" aria-label="Reference lines">
+            <div class="chart-options" id="reference-options" aria-label="Reference lines">
               <label class="check-row check-row--compact">
                 <input type="checkbox" id="show-light" checked>
                 <span>Light line</span>
@@ -180,6 +227,15 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
               <input type="range" class="slope-slider" id="tailored-slope-slider" aria-label="Line slope (fraction of c)" value="0.35" step="0.01" min="0" max="2">
               <input type="number" class="param-number param-number--sm" id="tailored-slope" value="0.35" step="0.01" min="0">
             </label>
+              <!-- Which dispersion relation the dispersion view draws. The two are
+                   different physics, not two renderings of one answer, so both are
+                   named on screen and the lossless one credits Economou. It rides at
+                   the right end of this row, where there was empty space already: the
+                   header has four view buttons in it and no room for labels this long. -->
+              <div class="segmented segmented--compact is-reserved" id="dispersion-method-tabs" role="radiogroup" aria-label="Dispersion relation method" aria-hidden="true" inert>
+                <button type="button" class="seg-btn active" data-dispersion-method="real" role="radio" aria-checked="true" aria-label="Real dispersion, Economou" title="Real dispersion — the lossless closed forms of Economou">Real <span class="seg-note">(Economou)</span></button>
+                <button type="button" class="seg-btn" data-dispersion-method="complex" role="radio" aria-checked="false" aria-label="Complex dispersion, transfer matrix" title="Complex dispersion — the transfer-matrix mode condition with the full lossy permittivity">Complex <span class="seg-note">(transfer matrix)</span></button>
+              </div>
             </div>
             <div class="chart-wrap" id="chart-wrap">
               <canvas id="dispersion-chart" aria-label="Surface plasmon dispersion chart"></canvas>
@@ -190,6 +246,10 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
             <div class="interface-tabs" id="interface-tabs" role="group" aria-label="Displayed layers"></div>
           </div>
           <div class="chart-legend" id="chart-legend"></div>
+          <!-- What the active view cannot honestly draw, said under the legend
+               rather than over the plot: laid across the curves it covered the
+               very thing it was describing. -->
+          <div class="chart-note" id="chart-note" role="status" hidden></div>
             <div class="download-bar">
               <span class="download-label">Export</span>
               <button id="dl-png" class="dl-btn" title="Download plot as PNG">
@@ -213,8 +273,7 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
               <span id="model-summary">single interface</span>
           </div>
           <p>
-            <strong>Selected layer branch:</strong> TM surface-plasmon pole.
-            The plotted branch is the real, lossless single-interface mode for
+            <strong>Selected layer branch:</strong> TM surface-plasmon pole of
             the currently selected adjacent layers.
           </p>
           <p>
@@ -222,6 +281,138 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
             when the whole film layer is displayed. DMD means
             Dielectric-Metal-Dielectric; MDM means Metal-Dielectric-Metal.
           </p>
+          <div id="spp-note-views">
+            <div class="note-view" data-note-view="dispersion" hidden>
+              <p>
+                <strong>Two dispersion relations.</strong> They are different
+                physics, not two renderings of one answer, so the button says
+                which is on screen.
+              </p>
+              <p>
+                <strong>Real (Economou).</strong> The lossless closed form, with
+                every <Fragment set:html={im(String.raw`\varepsilon`)} /> real and
+                <Fragment set:html={im(String.raw`\gamma`)} /> ignored. At a single boundary
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`q=\frac{\omega}{c}\left(\frac{\varepsilon_1\varepsilon_2}{\varepsilon_1+\varepsilon_2}\right)^{1/2},\qquad \varepsilon(E)=\varepsilon_\infty-\left(\frac{\omega_p}{E}\right)^{2}`)} />
+              <p>
+                and the DMD, MDM, Swihart and multi-film presets use the coupled
+                thin-film branches built on it. Here
+                <Fragment set:html={im('q')} /> is real: the mode never decays along the
+                surface, so this method has no propagation length to give.
+              </p>
+              <p>
+                <strong>Complex (transfer matrix).</strong> The mode condition of
+                the whole stack, with the damped permittivity of every layer:
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`\varepsilon_n(E)=\varepsilon_{\infty,n}-\frac{\omega_{p,n}^2}{E\,(E+i\gamma_n)},\qquad \kappa_n=\sqrt{q^2-\varepsilon_nk_0^2}`)} />
+              <p>
+                The state <Fragment set:html={im(String.raw`\psi=(\varepsilon_1,\kappa_1)^{\mathsf T}`)} /> is
+                carried across the stack by one matrix per layer, and a mode is a
+                zero of the remaining boundary mismatch
+                <Fragment set:html={im('F')} />:
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`F(E,q)=0,\qquad q=q'+iq''`)} />
+              <p>
+                This is the same mode set whose poles make the bright ridge of
+                the reflection coefficient, and the same one the two length views
+                measure, so a branch keeps its name, colour and line pattern
+                across all four views. Being complex, it does things the lossless
+                form cannot: branches bend back near the resonance, stop where
+                the mode turns radiative or overdamped, and may run to
+                <Fragment set:html={im(String.raw`\operatorname{Re}\{q\}<0`)} /> — a backward wave,
+                visible on the <Fragment set:html={im(String.raw`\operatorname{Im}\{k\}`)} /> axis.
+              </p>
+            </div>
+            <div class="note-view" data-note-view="reflection" hidden>
+              <p>
+                <strong>Reflection coefficient.</strong> Each medium <Fragment set:html={im('n')} /> has a
+                transverse wavevector, on the branch <Fragment set:html={im(String.raw`\operatorname{Im}\{k_z\}\ge 0`)} />,
+                and an <Fragment set:html={im('H_y')} /> amplitude ratio:
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`k_{z,n}=\sqrt{\varepsilon_n k_0^2-(\varepsilon_n/\varepsilon_{z,n})\,q^2},\qquad p_n=k_{z,n}/\varepsilon_n`)} />
+              <p>
+                One interface <Fragment set:html={im('a|b')} /> carrying a 2D sheet
+                <Fragment set:html={im(String.raw`s=Z_0\sigma`)} />, with
+                <Fragment set:html={im(String.raw`D=p_a+p_b+(s/k_0)p_ap_b`)} />, reflects as
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`r_{ab}=\frac{p_a-p_b+(s/k_0)p_ap_b}{D},\quad r_{ba}=\frac{p_b-p_a+(s/k_0)p_ap_b}{D},\quad t_{ab}=\frac{2p_a}{D},\quad t_{ba}=\frac{2p_b}{D}`)} />
+              <p>
+                With no sheet <Fragment set:html={im(String.raw`r_{ba}=-r_{ab}`)} /> and
+                <Fragment set:html={im(String.raw`t_{ab}t_{ba}=1-r_{ab}^2`)} />, and
+                <Fragment set:html={im('r_{ab}')} /> becomes the familiar TM (p-polarised)
+                Fresnel coefficient:
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`r_{ab}\;\xrightarrow{\;s=0\;}\;\frac{\varepsilon_bk_{za}-\varepsilon_ak_{zb}}{\varepsilon_bk_{za}+\varepsilon_ak_{zb}}`)} />
+              <p>
+                These are <Fragment set:html={im('H_y')} /> amplitudes, so all four share
+                the denominator <Fragment set:html={im('D')} />; the recurrence below uses
+                every one of them.
+              </p>
+              <p>
+                The stack is then assembled with the Airy recurrence, built from the
+                bottom up, with <Fragment set:html={im('P_j')} /> the round trip through
+                layer <Fragment set:html={im('j')} />:
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`R_i=r_{i,i+1}+\frac{t_{i,i+1}t_{i+1,i}R_{i+1}P_{i+1}}{1-r_{i+1,i}R_{i+1}P_{i+1}},\qquad P_j=e^{2ik_{zj}d_j},\qquad r_p=R_0`)} />
+              <p>
+                <Fragment set:html={im(String.raw`\operatorname{Im}\{r_p\}`)} /> is the loss function.
+                The poles of <Fragment set:html={im('r_p')} /> are the TM modes of the stack,
+                which is why the bright ridge lies on the dispersion curve.
+              </p>
+              <div set:html={defs([
+                ['k_0', 'free-space wavenumber &omega;/c, in nm<sup>&minus;1</sup>'],
+                ['q', 'in-plane wavevector, in nm<sup>&minus;1</sup>'],
+                [String.raw`\varepsilon_n,\ \varepsilon_{z,n}`, 'relative permittivity of medium n, in plane and along z (dimensionless)'],
+                ['d_j', 'thickness of layer j, in nm'],
+                [String.raw`s=Z_0\sigma`, 'sheet conductivity in units of 1/Z<sub>0</sub> (dimensionless)'],
+                [String.raw`e^{-i\omega t}`, 'time convention, so a lossy medium has Im &epsilon; &gt; 0'],
+              ])} />
+            </div>
+            <div class="note-view" data-note-view="propagation" hidden>
+              <p>
+                <strong>Propagation length.</strong> With
+                <Fragment set:html={im(String.raw`q=q'+iq''`)} /> the intensity decays as
+                <Fragment set:html={im(String.raw`e^{-2q''x}`)} />, so
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`L_{\rm SPP}=\frac{1}{2q''}`)} />
+              <p>
+                This is an <strong>intensity</strong> 1/e length. Each curve is one guided
+                mode of the whole stack: <Fragment set:html={im('q')} /> is a complex root of
+                its transfer-matrix mode condition, followed in energy. A symmetric metal film
+                carries two, the long-range and the short-range mode.
+              </p>
+              <div set:html={defs([
+                [String.raw`q',\ q''`, 'real and imaginary parts of the in-plane wavevector, in nm<sup>&minus;1</sup>'],
+                [String.raw`L_{\rm SPP}`, 'propagation length, in nm'],
+                [String.raw`e^{-i\omega t}`, 'time convention, so a forward decaying mode has Im q &gt; 0'],
+              ])} />
+            </div>
+            <div class="note-view" data-note-view="confinement" hidden>
+              <p>
+                <strong>Confinement length.</strong> In each of the two outer media
+                <Fragment set:html={im('j')} /> the field decays away from the stack with
+              </p>
+              <div class="note-eq" {...eqAttrs} set:html={eq(String.raw`\kappa_j=\sqrt{q^2-\varepsilon_jk_0^2},\qquad \zeta_j=1/\operatorname{Re}\{\kappa_j\}`)} />
+              <p>
+                This is a <strong>field-amplitude</strong> 1/e depth. It is defined in the
+                first and the last medium only, so each mode has at most two; inside a finite
+                layer the field is not a decaying exponential.
+              </p>
+              <p>
+                <Fragment set:html={im(String.raw`L_{\rm SPP}`)} /> and
+                <Fragment set:html={im(String.raw`\zeta`)} /> therefore use different
+                conventions &mdash; an intensity 1/e length and a field-amplitude 1/e
+                depth &mdash; and differ by a factor of two in what they measure.
+              </p>
+              <div set:html={defs([
+                ['q', 'in-plane wavevector, in nm<sup>&minus;1</sup>'],
+                ['k_0', 'free-space wavenumber &omega;/c, in nm<sup>&minus;1</sup>'],
+                [String.raw`\varepsilon_j`, 'relative permittivity of outer medium j (dimensionless)'],
+                [String.raw`\kappa_j`, 'out-of-plane decay constant, in nm<sup>&minus;1</sup>'],
+                [String.raw`\zeta_j`, 'confinement length, in nm'],
+              ])} />
+            </div>
+          </div>
           </section>
 
           <section class="references-card card">
@@ -240,8 +431,18 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
             </div>
             <p>
               E. N. Economou, <em>Surface Plasmons in Thin Films</em>,
-              Phys. Rev. 182, 539, published 10 June 1969.
+              Phys. Rev. 182, 539 (1969).
               DOI: <a href="https://doi.org/10.1103/PhysRev.182.539" target="_blank" rel="noopener">10.1103/PhysRev.182.539</a>.
+            </p>
+            <p>
+              P. A. D. Gon&ccedil;alves and N. M. R. Peres,
+              <em>An Introduction to Graphene Plasmonics</em>,
+              World Scientific, Singapore (2016).
+              DOI: <a href="https://doi.org/10.1142/9789814749992" target="_blank" rel="noopener">10.1142/9789814749992</a>.
+            </p>
+            <p>
+              P. Yeh, <em>Optical Waves in Layered Media</em>,
+              Wiley, New York (1988). ISBN 978-0-471-73192-4.
             </p>
           </section>
         </main>
@@ -1826,6 +2027,89 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     border-radius: var(--radius-sm);
   }
 
+  /* Surface plasmons — the view switcher shares the header row with the title
+     and drops below it when the card is too narrow for both. */
+  #module-panel-surface-plasmons .chart-header {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  /* Surface plasmons — a control that means nothing in the active view keeps its
+     box and is only made invisible (the script also makes it inert). Removing
+     it from the layout instead would move everything below it, and the plot
+     rectangle has to sit in exactly the same place in every view: the
+     reflection map and the dispersion curve share one frame, and switching
+     between them is only a cross-check if nothing shifts. */
+  #module-panel-surface-plasmons .is-reserved {
+    visibility: hidden;
+  }
+
+  /* The per-view choices sit at the far end of the header from the view
+     buttons, and keep the same size in every view so that switching view
+     cannot resize the header.
+
+     Only the short controls live here: the Re k / Im k choice and the r_p part,
+     which never show together and so share one cell. The method pair carries
+     labels far too long to sit beside four view buttons, so it lives at the
+     right end of the reference-line row underneath, in white space that was
+     there already. */
+  #module-panel-surface-plasmons .chart-mode-slot {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  /* The k-part and r_p-part controls never show at the same time, so they share
+     one grid cell and the slot is as wide as one of them. */
+  #module-panel-surface-plasmons .chart-mode-stack {
+    display: grid;
+  }
+
+  #module-panel-surface-plasmons .chart-mode-stack > * {
+    grid-area: 1 / 1;
+    align-self: center;
+    justify-self: end;
+  }
+
+  /* The method pair sits at the right end of the reference-line row, side by
+     side. That row is half empty, so the pair costs the chart no height at all
+     there; in the header, beside four view buttons, these labels had to be
+     stacked and still barely fitted. */
+  #module-panel-surface-plasmons #dispersion-method-tabs {
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+
+  /* The citation inside a method button: present, but not shouting over the
+     word that names the method. */
+  #module-panel-surface-plasmons .seg-note {
+    font-size: 0.78em;
+    font-weight: 500;
+    opacity: 0.75;
+  }
+
+  /* Surface plasmons — what the active view cannot honestly draw: no guided
+     mode, no loss to set a length, or a branch that misses the k axis. */
+  /* A row of its own under the legend and above the export bar. It appears and
+     disappears with the view, which moves the export bar but never the plot:
+     the canvas has a fixed height and sits above this. */
+  .chart-note {
+    margin-top: var(--space-sm);
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--bg-muted);
+    border-radius: var(--radius-sm);
+    background: var(--bg-soft);
+    color: var(--text-soft);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .chart-note[hidden] {
+    display: none;
+  }
+
   .chart-tooltip {
     position: absolute;
     z-index: 5;
@@ -1987,6 +2271,59 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     font-size: 0.875rem;
   }
 
+  /* global.css caps every paragraph at 65ch. These cards are already narrow enough
+     that the cap bites well before the card edge -- it left ~135px of empty gutter
+     and pushed the volume and date of a citation onto a line of their own -- so the
+     cap buys no readability here and only wastes width. lab.css already makes the
+     same exception for `.references p`; these cards use different class names, so
+     they need their own. Child selector: it must not reach prose nested deeper. */
+  .references-card > p,
+  .model-note > p {
+    max-width: none;
+  }
+
+  /* Notes equations (Surface plasmons card). One block per plotted quantity;
+     syncViewControls shows the block of the active view. The blocks are flex
+     columns, so `hidden` needs its own rule to win over that display. */
+  .note-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+  }
+  .note-view[hidden] { display: none; }
+  .note-view > p { max-width: none; }
+  /* KaTeX, as in lab/electrostatics-fd.astro and lab/laser.astro. Injected
+     markup carries no Astro scope hash, so these have to be global to reach it.
+     A formula wider than the card scrolls inside its own box rather than
+     widening the page, and is left-aligned so its start is never clipped. */
+  .model-note :global(.katex) { color: var(--text); }
+  .note-eq { margin: 0; padding: 0.25rem 0; overflow-x: auto; overflow-y: hidden; }
+  .note-eq :global(.katex-display) { margin: 0; padding: 0.15rem 0; }
+  .note-eq :global(.katex-display) > :global(.katex) { text-align: left; font-size: 0.94em; }
+  .note-eq:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm); }
+  @media (max-width: 900px) {
+    .note-eq :global(.katex-display) > :global(.katex) { font-size: 0.84em; }
+  }
+  .model-note :global(.note-defs) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.3rem 0.7rem;
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+  .model-note :global(.note-defs dt) {
+    color: var(--text);
+    text-align: right;
+    white-space: nowrap;
+  }
+  .model-note :global(.note-defs dd) { margin: 0; color: var(--text-soft); }
+  .model-note :global(.note-defs .katex) { white-space: nowrap; }
+  @media (max-width: 560px) {
+    .model-note :global(.note-defs) { grid-template-columns: 1fr; gap: 0.15rem; }
+    .model-note :global(.note-defs dt) { text-align: left; margin-top: 0.3rem; }
+  }
+
   .references-card h3 {
     flex: 0 0 auto;
     margin: 0;
@@ -2117,6 +2454,11 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       width: 100%;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    /* Four view buttons: two rows of two rather than three and an orphan. */
+    #plot-view-tabs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .segmented--multi {
@@ -2406,7 +2748,14 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
 <script>
   import {
     epsilonLossless, layerKappa, xRatioForPair, solveScalarRoots, coth,
+    epsilonDrude,
   } from '../../../lib/surface-plasmon';
+  import { rpArrays, rpRow } from '../../../lib/spp-reflection';
+  import {
+    type DrudeStackLayer, type ModeCurve, type ModeEnd, type ModeSample,
+    drudeStack, sweepStackModes,
+  } from '../../../lib/spp-mode-sweep';
+  import { magma, divmap } from '../../../lib/colormaps';
   import { chartTheme, onThemeChange } from '../../../lib/chart-theme';
 
   const HC_EV_NM = 1239.8419843320026;
@@ -2415,6 +2764,31 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
   const SQRT2 = Math.sqrt(2);
   const MIN_LAYERS = 2;
   const MAX_LAYERS = 7;
+  /** Smallest length the log horizontal axis of the length views will map. */
+  const LOG_FLOOR = 1e-12;
+
+  type PlotView = 'dispersion' | 'reflection' | 'propagation' | 'confinement';
+  /** Which part of the complex r_p the reflection view colours. */
+  type RpPart = 're' | 'im' | 'abs';
+
+  /**
+   * Which dispersion relation the dispersion view draws.
+   *
+   * 'real'    the lossless closed forms (Economou and the coupled-film cases
+   *           built on them): a real q at a real energy, the textbook branch.
+   * 'complex' the transfer-matrix mode condition solved with the full complex
+   *           Drude permittivity, i.e. the same mode set the reflection map's
+   *           poles and the two length views already use.
+   * They are different physics, not two renderings of one answer, so the choice
+   * is the user's and is named on screen rather than decided here.
+   */
+  type DispersionMethod = 'real' | 'complex';
+
+  /** Which part of the complex q the complex dispersion puts on the k axis. */
+  type DispersionPart = 're' | 'im';
+  type AxisLength = 'nm' | 'um';
+  type LengthQuantity = 'lPropNm' | 'zetaTopNm' | 'zetaBottomNm';
+  const LENGTH_RANGE_DEFAULTS = { lPropMinNm: 1, lPropMaxNm: 1e7, zetaMinNm: 1, zetaMaxNm: 1e6 };
 
   type AxisX = 'nm' | 'cm' | 'kp';
   type AxisY = 'ev' | 'wp' | 'hz' | 'lambda-nm' | 'lambda-um' | 'lambda-lp';
@@ -2465,6 +2839,54 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
   type HoveredPoint = {
     curve: BranchCurve;
     point: BranchPoint;
+    px: number;
+    py: number;
+  };
+
+  /** One energy sample of one guided mode of the stack (lossy Drude layers). */
+  type LengthPoint = {
+    u: number;
+    energyEv: number;
+    lambdaSppNm: number;
+    /** INTENSITY 1/e length along the stack, 1/(2 Im q). NaN without loss. */
+    lPropNm: number;
+    /** FIELD-AMPLITUDE 1/e depth into the first (top) medium. */
+    zetaTopNm: number;
+    /** FIELD-AMPLITUDE 1/e depth into the last (bottom) medium. */
+    zetaBottomNm: number;
+    qRe: number;
+    qIm: number;
+  };
+
+  /** One guided mode followed over energy; `segments` holds its one run of samples. */
+  type LengthBranch = {
+    interfaceIndex: number;
+    layerIndex: number;
+    label: string;
+    color: string;
+    /** Which line pattern: 0 for a layer's only or second mode, 1 for its first, 2.. beyond. */
+    pattern: number;
+    /** The two penetration depths agree at every sample, so one line shows both. */
+    symmetric: boolean;
+    /** Why the mode stops at its low and high energy ends. 'gave-up' is the solver, not the stack. */
+    lowEnd: ModeEnd;
+    highEnd: ModeEnd;
+    segments: LengthPoint[][];
+  };
+
+  /** One drawn line of a length view: a branch read through one of its lengths. */
+  type LengthCurve = {
+    branch: LengthBranch;
+    quantity: LengthQuantity;
+    label: string;
+    legend: string;
+    color: string;
+    dash?: number[];
+  };
+
+  type HoveredLength = {
+    curve: LengthCurve;
+    point: LengthPoint;
     px: number;
     py: number;
   };
@@ -2589,14 +3011,30 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     surfaceLimitKeys: [] as string[],
     showTailored: true,
     showAllLayers: false,
+    view: 'dispersion' as PlotView,
+    rpPart: 'im' as RpPart,
+    dispersionMethod: 'real' as DispersionMethod,
+    dispersionPart: 're' as DispersionPart,
+    lengthUnit: 'nm' as AxisLength,
+    lPropMinNm: LENGTH_RANGE_DEFAULTS.lPropMinNm,
+    lPropMaxNm: LENGTH_RANGE_DEFAULTS.lPropMaxNm,
+    zetaMinNm: LENGTH_RANGE_DEFAULTS.zetaMinNm,
+    zetaMaxNm: LENGTH_RANGE_DEFAULTS.zetaMaxNm,
   };
 
+  /** The lossless closed-form branches, cached; the 'real' dispersion method. */
+  let solvedRealBranches: BranchCurve[] = [];
+  /** Whichever method's branches the dispersion view is currently drawing. */
   let solvedBranches: BranchCurve[] = [];
   let currentBranches: BranchCurve[] = [];
   let branchesDirty = true;
   let solveCounter = 0;
   let hoveredPoint: HoveredPoint | null = null;
-  let lastPlot: { left: number; top: number; width: number; height: number; xMin: number; xMax: number; yMin: number; yMax: number } | null = null;
+  let solvedLengthBranches: LengthBranch[] = [];
+  let currentLengthCurves: LengthCurve[] = [];
+  let lengthBranchesDirty = true;
+  let hoveredLength: HoveredLength | null = null;
+  let lastPlot: { left: number; top: number; width: number; height: number; xMin: number; xMax: number; yMin: number; yMax: number; logX: boolean } | null = null;
 
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -2606,10 +3044,12 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
   const chartLegend = $('chart-legend');
   const chartWrap = $('chart-wrap');
   const chartTooltip = $('chart-tooltip');
+  const chartNote = $('chart-note');
   const canvas = $('dispersion-chart') as HTMLCanvasElement;
 
   function invalidateBranches() {
     branchesDirty = true;
+    lengthBranchesDirty = true;
   }
 
   function clamp(value: number, min: number, max: number): number {
@@ -2810,10 +3250,68 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     return yToEnergyEv(y) / wpReferenceEv();
   }
 
+  function isLengthView(): boolean {
+    return state.view === 'propagation' || state.view === 'confinement';
+  }
+
+  /** The reflection view shares the dispersion view's energy-momentum frame. */
+  function isReflectionView(): boolean {
+    return state.view === 'reflection';
+  }
+
+  function lengthQuantityName(): string {
+    return state.view === 'propagation' ? 'Propagation length' : 'Penetration depth';
+  }
+
+  function nmToLengthX(lengthNm: number): number {
+    return state.lengthUnit === 'um' ? lengthNm / 1000 : lengthNm;
+  }
+
+  function lengthXToNm(x: number): number {
+    return state.lengthUnit === 'um' ? x * 1000 : x;
+  }
+
+  function lengthRangeNm(): { min: number; max: number } {
+    return state.view === 'propagation'
+      ? { min: state.lPropMinNm, max: state.lPropMaxNm }
+      : { min: state.zetaMinNm, max: state.zetaMaxNm };
+  }
+
+  function setLengthRangeNm(min: number, max: number) {
+    if (state.view === 'propagation') {
+      state.lPropMinNm = min;
+      state.lPropMaxNm = max;
+    } else if (state.view === 'confinement') {
+      state.zetaMinNm = min;
+      state.zetaMaxNm = max;
+    }
+  }
+
+  /** A length the log axis can place: finite and strictly positive. */
+  function plottableLength(value: number): boolean {
+    return Number.isFinite(value) && value > 0;
+  }
+
+  function chartTitleText(): string {
+    if (state.view === 'propagation') return 'Surface plasmons propagation length';
+    if (state.view === 'confinement') return 'Surface plasmons confinement length';
+    if (state.view === 'reflection') return 'Surface plasmons reflection coefficient';
+    // The method is part of what is plotted, and the accessible name is the only
+    // place a screen-reader user is told which one is on.
+    if (state.dispersionMethod === 'complex') {
+      return `Surface plasmons complex dispersion relation, ${state.dispersionPart === 'im' ? 'imaginary' : 'real'} part of k`;
+    }
+    return 'Surface plasmons real dispersion relation';
+  }
+
   function xLabel(): string {
-    if (state.xUnit === 'nm') return 'Parallel momentum k (1/nm)';
-    if (state.xUnit === 'cm') return 'Parallel momentum k (1/cm)';
-    return 'Parallel momentum k / k_p';
+    if (isLengthView()) return `${lengthQuantityName()} (${state.lengthUnit === 'um' ? '\u03BCm' : 'nm'})`;
+    // Under the complex method k is complex, so the axis has to say which part
+    // of it is being plotted; under the real method k has only one.
+    const k = usesComplexDispersion() ? (state.dispersionPart === 'im' ? 'Im k' : 'Re k') : 'k';
+    if (state.xUnit === 'nm') return `Parallel momentum ${k} (1/nm)`;
+    if (state.xUnit === 'cm') return `Parallel momentum ${k} (1/cm)`;
+    return `Parallel momentum ${k} / k_p`;
   }
 
   function yLabel(): string {
@@ -3573,18 +4071,54 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     };
   }
 
+  /**
+   * Name and style a film's branches by the SAME rule the complex method and
+   * the two length views use: ascending |k| where they overlap in energy, so
+   * solution 1 is the loosely bound branch and carries the dashed pattern.
+   *
+   * They used to be named by the parity sign of the closed form, which came out
+   * the other way round from everything else: switching method swapped both the
+   * name and the line pattern of curves that agree to three decimal places. The
+   * ordering is derived here rather than hard-coded, so the two methods cannot
+   * drift apart again.
+   */
+  function orderedFilmBranches(curves: BranchCurve[], suffixes: string[] = []): BranchCurve[] {
+    const drawn = curves.filter(curve => curve.points.length);
+    if (!drawn.length) return drawn;
+    const energies = drawn.map(curve => curve.points.map(point => point.energyEv));
+    const low = Math.max(...energies.map(es => Math.min(...es)));
+    const high = Math.min(...energies.map(es => Math.max(...es)));
+    const overlap = high >= low;
+    const probe = 0.5 * (low + high);
+    const kAt = (curve: BranchCurve): number => Math.abs(curve.points.reduce(
+      (best, point) => (Math.abs(point.energyEv - probe) < Math.abs(best.energyEv - probe) ? point : best),
+      curve.points[0],
+    ).kNm);
+    const lowestEnergy = (curve: BranchCurve): number => Math.min(...curve.points.map(point => point.energyEv));
+    // Comparing k only means something where the branches coexist. Bands that
+    // never meet in energy -- an MDM film has two -- are ordered by where they
+    // start instead, which is the rule the complex method falls back to as well.
+    const sorted = [...drawn].sort((a, b) => (overlap ? kAt(a) - kAt(b) : lowestEnergy(a) - lowestEnergy(b)));
+    if (sorted.length === 1) return [{ ...sorted[0], dash: undefined }];
+    return sorted.map((curve, index) => ({
+      ...curve,
+      label: `Layer ${curve.layerIndex + 1} solution ${index + 1}${suffixes[index] ?? ''}`,
+      dash: index === 0 ? [7, 5] : undefined,
+    }));
+  }
+
   function computeCoupledFilmBranches(): BranchCurve[] | null {
     if (hasSymmetricDmdFilm()) {
-      return [
-        computeDmdFilmBranch(+1, 'Layer 2 solution 1', [7, 5]),
-        computeDmdFilmBranch(-1, 'Layer 2 solution 2'),
-      ].filter(curve => curve.points.length);
+      // The length views name these two, so the dispersion says the same words.
+      return orderedFilmBranches(
+        [computeDmdFilmBranch(+1, 'Layer 2 solution 1'), computeDmdFilmBranch(-1, 'Layer 2 solution 2')],
+        [' (long-range)', ' (short-range)'],
+      );
     }
     if (hasSymmetricMdmFilm()) {
-      return [
-        computeMdmFilmBranch(+1, 'Layer 2 solution 1', [7, 5]),
-        computeMdmFilmBranch(-1, 'Layer 2 solution 2'),
-      ].filter(curve => curve.points.length);
+      return orderedFilmBranches(
+        [computeMdmFilmBranch(+1, 'Layer 2 solution 1'), computeMdmFilmBranch(-1, 'Layer 2 solution 2')],
+      );
     }
     if (hasSwihartStack()) {
       return computeSwihartBranches().filter(curve => curve.points.length);
@@ -3665,6 +4199,369 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     return points;
   }
 
+  /** Energy samples per mode before refinement; see computeLengthBranches. */
+  const LENGTH_SWEEP_SAMPLES = 160;
+  /** Thinnest inner layer handed to the mode solver, in nm (it needs d > 0). */
+  const LENGTH_MIN_THICKNESS_NM = 1e-3;
+
+  /** What the last length-view solve cost and found; read by the CSV header and the debug hook. */
+  let lengthSolveInfo = {
+    ms: 0,
+    modes: 0,
+    evaluations: 0,
+    seedsLost: 0,
+    thicknessScales: [] as number[],
+    failed: '',
+  };
+
+  /** The stack as the mode solver takes it: every layer a damped Drude medium. */
+  function lengthStackLayers(): DrudeStackLayer[] {
+    const last = state.layers.length - 1;
+    return state.layers.map((layer, index) => ({
+      name: layer.name,
+      epsInf: layer.epsInf,
+      wpEv: layer.wpEv,
+      gammaEv: Math.max(0, layer.gammaEv),
+      dNm: index === 0 || index === last ? null : Math.max(LENGTH_MIN_THICKNESS_NM, layer.thicknessNm),
+    }));
+  }
+
+  /**
+   * The interface a mode belongs to, for its colour, its label and the layer
+   * buttons: the one where |H_y| is largest, at the middle of the mode's energy
+   * range. A mode of a coupled stack lives on all of it, so this is a naming
+   * convention and not a statement about the field; a tie (the two faces of a
+   * symmetric film) goes to the upper interface.
+   */
+  function modeInterfaceIndex(stack: ReturnType<typeof drudeStack>, curve: ModeCurve): number {
+    const sample = curve.samples[Math.floor(curve.samples.length / 2)];
+    const profile = stack.fieldProfile(sample.energyEv, sample.q, stack.zInterfacesNm);
+    if (profile.pol !== 'TM') return 0;
+    let best = 0;
+    let bestValue = -Infinity;
+    profile.hy.forEach((value, index) => {
+      const magnitude = Math.hypot(value.re, value.im);
+      if (Number.isFinite(magnitude) && magnitude > bestValue * (1 + 1e-6)) {
+        best = index;
+        bestValue = magnitude;
+      }
+    });
+    return best;
+  }
+
+  /**
+   * Propagation and confinement lengths of every guided TM mode of the whole
+   * stack, from the multilayer mode solver (spp-mode-sweep.ts over
+   * spp-multilayer.ts): one branch per mode, for any number of layers. A single
+   * boundary is the N = 2 case of the same solve and reproduces the closed
+   * form it replaced.
+   *
+   * The solve is by CONTINUATION. Modes are enumerated by a real-axis scan of
+   * the lossless stack at a few seed energies only, then followed in energy
+   * with each root seeded from the previous one; a scan per energy would be
+   * far slower and returns nothing at all for a film thicker than a few skin
+   * depths. Following a root from the previous energy can pick up the wrong
+   * branch where the branch bends sharply, near the surface-plasmon resonance,
+   * so the energy step is bounded there (bisected until the effective index
+   * moves by less than 5% of its distance from the light line); results within
+   * a few samples of a resonance are the least certain on the plot.
+   *
+   * SAMPLING. LENGTH_SWEEP_SAMPLES = 160 uniform energies across the plotted
+   * window, a quarter of the 600 the closed form used to be sampled at,
+   * because every sample is now a root solve. Between samples whose lengths
+   * differ by more than 0.04 decades up to five bisections are added, so the
+   * steep parts of a curve are still resolved; the END of a branch is located
+   * only to one uniform sample (window / 159). Measured in the browser on the
+   * development machine, default 0-1.18 omega_p window, one solve per change
+   * of the stack or the window (hovering and switching between the two length
+   * views reuse it): 2 layers 37 ms, the DMD preset 48 ms, MDM 53 ms, the
+   * 7-layer Fig. 8 stack 270 ms. A film several skin depths thick costs about
+   * three times its thin counterpart, for the extra seed scans.
+   *
+   * A point is emitted only where a mode is guided (outside the light line of
+   * both outer media and Re q > Im q). Where it is not there is no point: no
+   * zero, no interpolation across the gap.
+   */
+  function computeLengthBranches(): LengthBranch[] {
+    const wp = wpReferenceEv();
+    const eMin = Math.max(0.001, state.uMin * wp);
+    const eMax = Math.max(eMin + 0.001, state.uMax * wp);
+    const layers = lengthStackLayers();
+    const started = performance.now();
+    let curves: ModeCurve[] = [];
+    let stack: ReturnType<typeof drudeStack> | null = null;
+    lengthSolveInfo = { ms: 0, modes: 0, evaluations: 0, seedsLost: 0, thicknessScales: [], failed: '' };
+    try {
+      stack = drudeStack(layers);
+      const sweep = sweepStackModes(layers, eMin, eMax, { samples: LENGTH_SWEEP_SAMPLES });
+      curves = sweep.curves.filter(curve => curve.samples.length > 0);
+      lengthSolveInfo.evaluations = sweep.evaluations;
+      lengthSolveInfo.seedsLost = sweep.seedsLost;
+      lengthSolveInfo.thicknessScales = sweep.thicknessScales;
+    } catch (error) {
+      // A stack the solver cannot take (or a root finder that threw on it)
+      // draws nothing and says so, rather than taking the page down.
+      lengthSolveInfo.failed = error instanceof Error ? error.message : String(error);
+      curves = [];
+    }
+    lengthSolveInfo.ms = performance.now() - started;
+    lengthSolveInfo.modes = curves.length;
+    if (!stack || !curves.length) return [];
+    const solvedStack = stack;
+
+    // Group the modes by the layer they are drawn under, and number them
+    // within it in ascending Re q where they coexist. For a symmetric metal
+    // film the order is by Im q instead, which is the definition that
+    // matters: the long-range branch is the one with the smaller Im q (the
+    // larger propagation length and the worse confinement). Thin films give
+    // the same order either way; thick ones differ in Re q only in the sixth
+    // digit.
+    const symmetricFilm = hasSymmetricDmdFilm();
+    const sampleNear = (curve: ModeCurve, energyEv: number): ModeSample => curve.samples.reduce(
+      (best, sample) => (Math.abs(sample.energyEv - energyEv) < Math.abs(best.energyEv - energyEv) ? sample : best),
+      curve.samples[0],
+    );
+    /** A branch whose Re q is negative throughout: a backward wave. */
+    const isBackward = (curve: ModeCurve): boolean => curve.samples.every(sample => sample.q.re < 0);
+    const order = (a: ModeCurve, b: ModeCurve): number => {
+      // A backward wave is numbered after every forward branch, whatever its
+      // |Re q|. Ranking it by |Re q| alongside the others let it take the first
+      // slot on an MDM film and renamed the forward branch the dispersion view
+      // had always called solution 1.
+      if (isBackward(a) !== isBackward(b)) return isBackward(a) ? 1 : -1;
+      const low = Math.max(a.samples[0].energyEv, b.samples[0].energyEv);
+      const high = Math.min(a.samples[a.samples.length - 1].energyEv, b.samples[b.samples.length - 1].energyEv);
+      if (!(high >= low)) return a.samples[0].energyEv - b.samples[0].energyEv;
+      const sa = sampleNear(a, 0.5 * (low + high));
+      const sb = sampleNear(b, 0.5 * (low + high));
+      return symmetricFilm ? sa.q.im - sb.q.im : Math.abs(sa.q.re) - Math.abs(sb.q.re);
+    };
+    const placed = curves.map(curve => {
+      const interfaceIndex = modeInterfaceIndex(solvedStack, curve);
+      return { curve, interfaceIndex, layerIndex: plasmonLayerIndex(interfaceIndex) };
+    });
+    const byLayer = new Map<number, typeof placed>();
+    placed.forEach(entry => {
+      byLayer.set(entry.layerIndex, [...(byLayer.get(entry.layerIndex) ?? []), entry]);
+    });
+
+    const branches: LengthBranch[] = [];
+    Array.from(byLayer.keys()).sort((a, b) => a - b).forEach(layerIndex => {
+      const group = (byLayer.get(layerIndex) ?? []).sort((a, b) => order(a.curve, b.curve));
+      group.forEach((entry, index) => {
+        const solution: LayerSolution = { layerIndex, solutionNumber: index + 1, solutionCount: group.length };
+        // The two branches of a symmetric metal film have names.
+        const filmName = symmetricFilm && group.length >= 2 && index < 2
+          ? (index === 0 ? ' (long-range)' : ' (short-range)')
+          : '';
+        const points: LengthPoint[] = entry.curve.samples.map(sample => ({
+          u: sample.energyEv / wp,
+          energyEv: sample.energyEv,
+          lambdaSppNm: sample.lambdaSppNm,
+          lPropNm: sample.lPropNm,
+          zetaTopNm: sample.zetaTopNm,
+          zetaBottomNm: sample.zetaBottomNm,
+          qRe: sample.q.re,
+          qIm: sample.q.im,
+        }));
+        branches.push({
+          interfaceIndex: entry.interfaceIndex,
+          layerIndex,
+          label: layerSolutionLabel(entry.interfaceIndex, solution) + filmName,
+          color: state.layers[layerIndex].color,
+          pattern: group.length > 1 ? (index === 0 ? 1 : index === 1 ? 0 : index) : 0,
+          symmetric: points.every(point => Math.abs(point.zetaTopNm - point.zetaBottomNm)
+            <= 1e-9 * Math.max(point.zetaTopNm, point.zetaBottomNm)),
+          lowEnd: entry.curve.lowEnd,
+          highEnd: entry.curve.highEnd,
+          segments: [points],
+        });
+      });
+    });
+    return branches;
+  }
+
+  function visibleLengthBranches(): LengthBranch[] {
+    const visibleLayers = new Set(selectedLayerIndices());
+    return solvedLengthBranches.filter(branch => branch.segments.length && visibleLayers.has(branch.layerIndex));
+  }
+
+  /** Line patterns by LengthBranch.pattern: the main line, and the dashed second depth. */
+  const LENGTH_DASH_MAIN: Array<number[] | undefined> = [undefined, [7, 5], [2, 4], [12, 4, 2, 4], [1, 3]];
+  const LENGTH_DASH_TOP: Array<number[] | undefined> = [undefined, [14, 4, 2, 4], [10, 3], [16, 3, 3, 3], [5, 2]];
+  const LENGTH_DASH_BOTTOM: number[][] = [[7, 5], [2, 4], [4, 2, 1, 2], [1, 3], [3, 6]];
+
+  /** The solver, not the stack, ended this branch at one of its ends. */
+  function branchGaveUp(branch: LengthBranch): boolean {
+    return branch.lowEnd === 'gave-up' || branch.highEnd === 'gave-up';
+  }
+
+  /**
+   * The lines of the active length view. Propagation length is one line per
+   * guided mode. Confinement is at most two per mode, and never one per
+   * layer: the penetration depths into the first and the last medium, the two
+   * semi-infinite ones. Inside a finite layer the field is a cosh/sinh
+   * mixture, not a decaying exponential, and has no penetration depth. Where
+   * the two depths coincide (a symmetric stack) one line stands for both.
+   * Modes of one layer share its colour, so they differ by line pattern, the
+   * first of a pair dashed as in the dispersion view.
+   */
+  function lengthCurvesFrom(branches: LengthBranch[]): LengthCurve[] {
+    const curves: LengthCurve[] = [];
+    const top = state.layers[0].name;
+    const bottom = state.layers[state.layers.length - 1].name;
+    const sameName = top === bottom;
+    const topName = sameName ? `${top} (top)` : top;
+    const bottomName = sameName ? `${bottom} (bottom)` : bottom;
+    branches.forEach(branch => {
+      const stopped = branchGaveUp(branch) ? ' \u2014 solver stopped at \u00D7, not a cut-off' : '';
+      const slot = branch.pattern % LENGTH_DASH_MAIN.length;
+      if (state.view === 'propagation') {
+        curves.push({
+          branch,
+          quantity: 'lPropNm',
+          label: `${branch.label} \u2014 propagation length`,
+          legend: `${branch.label} \u2014 propagation length (intensity 1/e)${stopped}`,
+          color: branch.color,
+          dash: LENGTH_DASH_MAIN[slot],
+        });
+      } else if (state.view === 'confinement' && branch.symmetric) {
+        curves.push({
+          branch,
+          quantity: 'zetaTopNm',
+          label: `${branch.label} \u2014 into either outer medium`,
+          legend: `${branch.label} \u2014 penetration into either outer medium (field 1/e)${stopped}`,
+          color: branch.color,
+          dash: LENGTH_DASH_MAIN[slot],
+        });
+      } else if (state.view === 'confinement') {
+        curves.push({
+          branch,
+          quantity: 'zetaTopNm',
+          label: `${branch.label} \u2014 into ${topName}`,
+          legend: `${branch.label} \u2014 penetration into ${topName} (field 1/e)${stopped}`,
+          color: branch.color,
+          dash: LENGTH_DASH_TOP[slot],
+        });
+        curves.push({
+          branch,
+          quantity: 'zetaBottomNm',
+          label: `${branch.label} \u2014 into ${bottomName}`,
+          legend: `${branch.label} \u2014 penetration into ${bottomName} (field 1/e), dashed${stopped}`,
+          color: branch.color,
+          dash: LENGTH_DASH_BOTTOM[slot],
+        });
+      }
+    });
+    return curves;
+  }
+
+  /** What to say over the plot when a length view has no line to draw. */
+  function lengthViewNote(): string {
+    if (!isLengthView()) return '';
+    if (lengthSolveInfo.failed) return `The mode solver could not take this stack: ${lengthSolveInfo.failed}`;
+    if (!selectedLayerIndices().length) return '';
+    const drawable = currentLengthCurves.some(curve => curve.branch.segments.some(
+      segment => segment.some(point => plottableLength(point[curve.quantity])),
+    ));
+    if (drawable) return '';
+    if (state.view === 'propagation' && currentLengthCurves.length) {
+      return 'Without damping the propagation length is infinite. Set \u03B3 above zero on the metal layer to plot it.';
+    }
+    if (solvedLengthBranches.length) {
+      return 'No guided mode on the displayed layers in this energy range. The stack does carry modes on other layers; select them above.';
+    }
+    return 'No guided surface-plasmon mode of this stack in this energy range.';
+  }
+
+  /** The dispersion view is showing the transfer-matrix modes, not the closed forms. */
+  function usesComplexDispersion(): boolean {
+    return state.view === 'dispersion' && state.dispersionMethod === 'complex';
+  }
+
+  /** Re eps of the damped Drude layer: eps_inf - wp^2/(E^2 + gamma^2). */
+  function realPartOfEps(layer: Layer, energyEv: number): number {
+    if (!(layer.wpEv > 0)) return layer.epsInf;
+    const gamma = Math.max(0, layer.gammaEv);
+    return layer.epsInf - (layer.wpEv * layer.wpEv) / (energyEv * energyEv + gamma * gamma);
+  }
+
+  /**
+   * The complex dispersion, drawn as branches.
+   *
+   * This re-reads the mode set the two length views already solved -- the
+   * transfer-matrix condition with the full complex permittivity -- rather than
+   * solving anything of its own, so a curve here and a curve there are the same
+   * mode with the same name, colour and line pattern. That correspondence is
+   * the whole point of offering the method: under 'real' the two cannot be
+   * compared, because the closed forms and the complex condition are different
+   * physics and need not even find the same number of branches.
+   *
+   * q is complex, so one part of it goes on the k axis. A point is dropped when
+   * that part is not positive: the axis starts at zero, and a backward-wave
+   * branch has Re q < 0 (the solver mirrors roots so that Im q >= 0, which puts
+   * the sign on the real part). Such a branch simply has nothing to draw under
+   * Re k; it reappears, perfectly ordinary, under Im k. How many were dropped
+   * is said in the chart note rather than left to be noticed.
+   */
+  function complexDispersionBranches(): BranchCurve[] {
+    const wp = wpReferenceEv();
+    const kp = kpReferenceNm();
+    const part = state.dispersionPart;
+    const top = state.layers[0];
+    const bottom = state.layers[state.layers.length - 1];
+    return solvedLengthBranches.map(branch => {
+      const layer = state.layers[branch.layerIndex];
+      const points: BranchPoint[] = [];
+      branch.segments.forEach(segment => segment.forEach(sample => {
+        const kNm = part === 're' ? sample.qRe : sample.qIm;
+        if (!Number.isFinite(kNm) || kNm <= 0) return;
+        points.push({
+          q: kNm / kp,
+          u: sample.energyEv / wp,
+          kNm,
+          energyEv: sample.energyEv,
+          epsA: realPartOfEps(top, sample.energyEv),
+          epsB: realPartOfEps(bottom, sample.energyEv),
+        });
+      }));
+      return {
+        interfaceIndex: branch.interfaceIndex,
+        layerIndex: branch.layerIndex,
+        label: branch.label,
+        color: branch.color,
+        referenceWpEv: layer?.wpEv > 0 ? layer.wpEv : wpReferenceEv(branch.interfaceIndex),
+        dash: LENGTH_DASH_MAIN[branch.pattern % LENGTH_DASH_MAIN.length],
+        points,
+      };
+    });
+  }
+
+  /** What the dispersion view has to say about the method it is drawing. */
+  function dispersionViewNote(): string {
+    if (!usesComplexDispersion()) return '';
+    if (lengthSolveInfo.failed) return `The mode solver could not take this stack: ${lengthSolveInfo.failed}`;
+    if (!solvedLengthBranches.length) {
+      return 'The transfer-matrix condition finds no guided mode of this stack in this energy range.';
+    }
+    const visible = visibleBranchesFrom(complexDispersionBranches());
+    if (!visible.length) return '';
+    const empty = visible.filter(curve => !curve.points.length).length;
+    if (!empty) return '';
+    // A branch drops out for two quite different reasons, and saying the wrong
+    // one is worse than saying nothing: under Re k because it is a backward
+    // wave (Re k < 0), under Im k because the stack has no damping at all and
+    // Im k is zero everywhere on it.
+    if (state.dispersionPart === 'im') {
+      return empty === visible.length
+        ? 'Im k is zero on every displayed branch: no layer here has any damping. Set \u03B3 above zero on a metal layer to plot it.'
+        : `Im k is zero on ${empty} of ${visible.length} displayed branches, which carry no damping.`;
+    }
+    return empty === visible.length
+      ? 'Every displayed branch here is a backward wave, with Re k < 0, so none of them reaches a k axis that starts at zero. Switch to Im k to see them.'
+      : `${empty} of ${visible.length} displayed branches ${empty === 1 ? 'is a backward wave' : 'are backward waves'}, with Re k < 0, and ${empty === 1 ? 'is' : 'are'} not drawn on a k axis that starts at zero. Switch to Im k to see ${empty === 1 ? 'it' : 'them'}.`;
+  }
+
   function computeBranches(): BranchCurve[] {
     const coupledFilmBranches = computeCoupledFilmBranches();
     if (coupledFilmBranches) return coupledFilmBranches;
@@ -3706,9 +4603,16 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     return ticks.slice(0, 10);
   }
 
+  function xRangeDisplay(): { xMin: number; xMax: number } {
+    if (isLengthView()) {
+      const range = lengthRangeNm();
+      return { xMin: nmToLengthX(range.min), xMax: nmToLengthX(range.max) };
+    }
+    return { xMin: qToX(state.qMin), xMax: qToX(state.qMax) };
+  }
+
   function rangeDisplay() {
-    const xMin = qToX(state.qMin);
-    const xMax = qToX(state.qMax);
+    const { xMin, xMax } = xRangeDisplay();
     if (isWavelengthUnit()) {
       const wp = wpReferenceEv();
       const lowU = state.uMin > 0 ? state.uMin : 0.08;
@@ -3723,6 +4627,7 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
 
   function xRangeLabelHtml(bound: 'min' | 'max'): string {
     const label = bound === 'min' ? 'Min' : 'Max';
+    if (isLengthView()) return `${label} (${state.lengthUnit === 'um' ? '&mu;m' : 'nm'})`;
     if (state.xUnit === 'nm') return `${label} (nm<sup>-1</sup>)`;
     if (state.xUnit === 'cm') return `${label} (cm<sup>-1</sup>)`;
     return label;
@@ -3739,7 +4644,8 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
 
   function syncRangeInputs() {
     const ranges = rangeDisplay();
-    const xStep = state.xUnit === 'cm' ? '1000' : state.xUnit === 'kp' ? '0.01' : '0.001';
+    const lengthView = isLengthView();
+    const xStep = lengthView ? 'any' : state.xUnit === 'cm' ? '1000' : state.xUnit === 'kp' ? '0.01' : '0.001';
     const yStep = state.yUnit === 'hz'
       ? '0.01'
       : state.yUnit === 'wp' || state.yUnit === 'lambda-lp'
@@ -3761,8 +4667,10 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     xMax.step = xStep;
     yMin.step = yStep;
     yMax.step = yStep;
-    xMin.value = fmt(ranges.xMin, 6);
-    xMax.value = fmt(ranges.xMax, 6);
+    // The length ranges span decades and are re-read from these inputs on every
+    // commit, so they are written in full rather than through fmt()'s exponent.
+    xMin.value = lengthView ? String(Number(ranges.xMin.toPrecision(6))) : fmt(ranges.xMin, 6);
+    xMax.value = lengthView ? String(Number(ranges.xMax.toPrecision(6))) : fmt(ranges.xMax, 6);
     yMin.value = fmt(ranges.yMin, 5);
     yMax.value = fmt(ranges.yMax, 5);
   }
@@ -3811,6 +4719,74 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     ($('show-tailored') as HTMLInputElement).checked = state.showTailored;
     ($('tailored-slope') as HTMLInputElement).value = fmt(state.tailoredSlope, 4);
     ($('tailored-slope-slider') as HTMLInputElement).value = fmt(clamp(state.tailoredSlope, 0, 2), 4);
+  }
+
+  /**
+   * Keep a control's box in the layout but take it out of sight and out of
+   * reach. Used instead of `hidden` for the controls of the chart header and
+   * the reference-line row, so that the canvas below them never moves when the
+   * view changes (see the .is-reserved rule).
+   */
+  function setReserved(element: HTMLElement, reserved: boolean) {
+    element.classList.toggle('is-reserved', reserved);
+    element.toggleAttribute('inert', reserved);
+    if (reserved) element.setAttribute('aria-hidden', 'true');
+    else element.removeAttribute('aria-hidden');
+  }
+
+  /**
+   * Everything outside the canvas that follows the plotted quantity: the view
+   * buttons, the title, which horizontal unit control is on show, the choice of
+   * Re / Im / modulus, which belongs to the reflection view alone, and the
+   * reference-line controls, which mean nothing against a length axis.
+   */
+  function syncViewControls() {
+    const lengthView = isLengthView();
+    document.querySelectorAll<HTMLButtonElement>('#rp-part-tabs [data-rp-part]').forEach(btn => {
+      const active = btn.dataset.rpPart === state.rpPart;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    setReserved($('rp-part-tabs'), !isReflectionView());
+    // Which dispersion relation, and -- only when it is the complex one, whose q
+    // has two parts worth seeing -- which part of q goes on the k axis.
+    document.querySelectorAll<HTMLButtonElement>('#dispersion-method-tabs [data-dispersion-method]').forEach(btn => {
+      const active = btn.dataset.dispersionMethod === state.dispersionMethod;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll<HTMLButtonElement>('#dispersion-part-tabs [data-dispersion-part]').forEach(btn => {
+      const active = btn.dataset.dispersionPart === state.dispersionPart;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    setReserved($('dispersion-method-tabs'), state.view !== 'dispersion');
+    setReserved($('dispersion-part-tabs'), !usesComplexDispersion());
+    document.querySelectorAll<HTMLButtonElement>('#plot-view-tabs [data-plot-view]').forEach(btn => {
+      const active = btn.dataset.plotView === state.view;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    document.querySelectorAll<HTMLButtonElement>('#x-length-unit-tabs [data-len-unit]').forEach(btn => {
+      const active = btn.dataset.lenUnit === state.lengthUnit;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    // Notes card: the equations of the plotted quantity only. The dispersion
+    // view has no block of its own -- its notes are the prose above them.
+    document.querySelectorAll<HTMLElement>('#spp-note-views [data-note-view]').forEach(block => {
+      block.hidden = block.dataset.noteView !== state.view;
+    });
+    $('x-unit-tabs').hidden = lengthView;
+    $('x-length-unit-tabs').hidden = !lengthView;
+    // Reserved, not hidden: hiding this row took it out of the layout and the
+    // chart jumped up by its height on every switch to a length view.
+    setReserved($('reference-options'), lengthView);
+    $('x-quantity-label').textContent = lengthView ? lengthQuantityName() : 'Parallel momentum';
+    // The visible title was removed in favour of the view buttons, so this string now
+    // survives only as the canvas's accessible name -- set it for every view, not just
+    // the length ones, or a screen reader is told "dispersion" whatever is on screen.
+    canvas.setAttribute('aria-label', `${chartTitleText()} chart`);
   }
 
   function normalizeLayers() {
@@ -3948,6 +4924,13 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     state.surfaceLimitKeys = [];
     state.showTailored = true;
     state.showAllLayers = false;
+    state.dispersionMethod = 'real';
+    state.dispersionPart = 're';
+    state.lengthUnit = 'nm';
+    state.lPropMinNm = LENGTH_RANGE_DEFAULTS.lPropMinNm;
+    state.lPropMaxNm = LENGTH_RANGE_DEFAULTS.lPropMaxNm;
+    state.zetaMinNm = LENGTH_RANGE_DEFAULTS.zetaMinNm;
+    state.zetaMaxNm = LENGTH_RANGE_DEFAULTS.zetaMaxNm;
   }
 
   function applyPreset(layers: Layer[], showAllInterfaces = false) {
@@ -4065,11 +5048,36 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     yValue: number,
     color: string,
     label: string,
+    halo?: string,
   ) {
-    if (!Number.isFinite(yValue) || yValue < plot.yMin || yValue > plot.yMax) return;
+    if (!Number.isFinite(yValue)) return;
+    // The wavelength axes run backwards in energy, so the drawable span is
+    // whichever way round yMin and yMax happen to sit.
+    const lo = Math.min(plot.yMin, plot.yMax);
+    const hi = Math.max(plot.yMin, plot.yMax);
+    if (yValue < lo || yValue > hi) return;
     const y = plot.top + plot.height - (yValue - plot.yMin) / (plot.yMax - plot.yMin) * plot.height;
+    if (!Number.isFinite(y)) return;
     ctx.save();
+    ctx.font = '700 10px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'left';
     ctx.setLineDash([3, 4]);
+    // Over the reflection map a bare dash sinks into the colour scale, so the
+    // line and its label are backed by a contrasting halo first. The layer
+    // colour still rides on top, so the line keeps saying which layer it is.
+    if (halo) {
+      ctx.strokeStyle = halo;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(plot.left, y);
+      ctx.lineTo(plot.left + plot.width, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(label, plot.left + 8, y - 5);
+      ctx.setLineDash([3, 4]);
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -4078,8 +5086,6 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = color;
-    ctx.font = '700 10px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'left';
     ctx.fillText(label, plot.left + 8, y - 5);
     ctx.restore();
   }
@@ -4121,21 +5127,373 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     return energyToY(entry.referenceWpEv / Math.sqrt(surfaceLimitDenominator(surfaceLimitKeyForLayer(entry.layerIndex))));
   }
 
+  /** Which layers carry a wp/sqrt(n) guideline in the view being drawn.
+   *
+   *  The dispersion solve supplies them whenever it found modes, and that list
+   *  serves every view so a guideline ticked in one is already ticked in the
+   *  next. The other three views still need a fallback of their own: a length
+   *  view tracks its branches by continuation and can draw a curve the
+   *  dispersion grid search missed, and r_p is defined whether or not any mode
+   *  was found at all. Without it the guideline would be missing in exactly the
+   *  places that have something to measure against. A stack with no metal in it
+   *  has no plasma frequency to refer to, so it gets no control rather than an
+   *  invented one.
+   */
+  function guidelineLayerEntries(entries: LayerLegendEntry[]): LayerLegendEntry[] {
+    const byLayer = new Map(entries.map(entry => [entry.layerIndex, entry]));
+    const stackHasMetal = metalLayerIndices().length > 0;
+    const addLayerEntry = (layerIndex: number) => {
+      if (!stackHasMetal || byLayer.has(layerIndex)) return;
+      const layer = state.layers[layerIndex];
+      if (!layer) return;
+      const wpEv = layer.wpEv > 0 ? layer.wpEv : wpReferenceEv(interfaceIndexForLayer(layerIndex));
+      if (!Number.isFinite(wpEv) || wpEv <= 0) return;
+      byLayer.set(layerIndex, {
+        layerIndex,
+        label: `Layer ${layerIndex + 1}`,
+        color: layer.color,
+        referenceWpEv: wpEv,
+      });
+    };
+    if (isLengthView()) {
+      currentLengthCurves.forEach(curve => addLayerEntry(curve.branch.layerIndex));
+    } else if (isReflectionView()) {
+      selectedLayerIndices().forEach(addLayerEntry);
+    }
+    return Array.from(byLayer.values()).sort((a, b) => a.layerIndex - b.layerIndex);
+  }
+
+  /** One guideline control. Shared by all four views so they cannot drift apart. */
+  function surfaceLimitRowHtml(entry: LayerLegendEntry): string {
+    const key = surfaceLimitKeyForLayer(entry.layerIndex);
+    const checked = state.showSurfaceLimit && state.surfaceLimitKeys.includes(key);
+    const safeLabel = entry.label.replace(/[<>&"]/g, '');
+    return `
+          <span class="legend-row">
+            <span class="legend-item" style="color:${entry.color}">
+              <span class="legend-swatch"></span>${safeLabel}
+            </span>
+            <label class="surface-limit-control" style="color:${entry.color}">
+              <input type="checkbox" data-surface-limit-key="${key}" ${checked ? 'checked' : ''} aria-label="Show the ${safeLabel} surface plasmon guideline">
+              <span>&omega;<sub>p</sub>/sqrt(</span>
+              <input type="number" class="surface-limit-input" data-surface-denominator="true" data-surface-limit-key="${key}" value="${fmt(surfaceLimitDenominator(key), 4)}" min="0.05" step="0.05" aria-label="${safeLabel} guideline denominator">
+              <span>)</span>
+            </label>
+          </span>
+        `;
+  }
+
   function visibleBranchesFrom(branches: BranchCurve[]): BranchCurve[] {
     const visibleLayers = new Set(selectedLayerIndices());
     return branches.filter(curve => visibleLayers.has(curve.layerIndex));
   }
 
+  /* ---- Reflection coefficient view --------------------------------------
+   *
+   * r_p(k, omega) of the WHOLE stack for p polarisation, incident from layer 1,
+   * drawn as a map over the dispersion view's own plane: same ranges, same axis
+   * units, same plot rectangle. The TM modes of the stack are the poles of r_p,
+   * so they show as a bright ridge, and that ridge has to lie on the dispersion
+   * curve. Switching between the two views is the cross-check; nothing here may
+   * have ranges or a rectangle of its own.
+   *
+   * The permittivities are the damped ones (epsilonDrude, with each layer's
+   * gamma), as in the length views. The dispersion curve is drawn from the
+   * lossless ones, which moves Re k of the pole by far less than a pixel.
+   */
+
+  /** One sampled map of r_p, row 0 at the bottom of the plot. */
+  type RpMap = {
+    key: string;
+    nx: number;
+    ny: number;
+    re: Float64Array;
+    im: Float64Array;
+    /** The imaginary offset of the sampling line, in 1/nm (see reflectionMap). */
+    etaPerNm: number;
+    /** Colour limit per part, in compressed units, filled on first use. */
+    limit: Partial<Record<RpPart, number>>;
+  };
+
+  /** Map cell size in CSS pixels, and the largest grid whatever the canvas size. */
+  const RP_CELL_PX = 2;
+  const RP_MAX_NX = 420;
+  const RP_MAX_NY = 260;
+  /** Grid of the CSV export, which is not tied to the size of the canvas. */
+  const RP_CSV_NX = 160;
+  const RP_CSV_NY = 120;
+
+  let rpMapCache: RpMap | null = null;
+  let rpImageCache: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+  /** The stack as the recurrence takes it: permittivities top to bottom, inner thicknesses. */
+  function reflectionStackAt(energyEv: number) {
+    return {
+      eps: state.layers.map(layer => epsilonDrude(layer, energyEv)),
+      dNm: state.layers.slice(1, -1).map(layer => layer.thicknessNm),
+    };
+  }
+
+  /** Display coordinates of the plot to photon energy (eV) and wavevector (1/nm). */
+  function displayToEnergyEv(y: number): number {
+    return yToEnergyEv(y);
+  }
+
+  function displayToKNm(x: number): number {
+    return xToQ(x) * kpReferenceNm();
+  }
+
+  /** r_p at a real wavevector, or null where it is not a number (E <= 0, or the 0/0 of a grazing point). */
+  function reflectionAt(energyEv: number, kNm: number): { re: number; im: number } | null {
+    if (!(energyEv > 0) || !Number.isFinite(energyEv) || !Number.isFinite(kNm)) return null;
+    const { eps, dNm } = reflectionStackAt(energyEv);
+    const r = rpArrays(energyEv, kNm, eps, dNm);
+    return Number.isFinite(r.re) && Number.isFinite(r.im) ? r : null;
+  }
+
+  function rpPartOf(re: number, im: number, part: RpPart): number {
+    return part === 're' ? re : part === 'im' ? im : Math.hypot(re, im);
+  }
+
+  function rpPartLabel(part: RpPart): string {
+    return part === 're' ? 'Re r_p' : part === 'im' ? 'Im r_p' : '|r_p|';
+  }
+
+  /**
+   * The map, sampled on a grid sized to the plot rectangle (one cell per
+   * RP_CELL_PX pixels, not one per pixel) and kept until the stack, the ranges,
+   * the units or the rectangle change. A hover, the reference lines and the
+   * choice of Re / Im / modulus redraw from it without recomputing.
+   *
+   * The grid is uniform in the DISPLAYED axes, so it is exact in every unit,
+   * including the wavelength axes, where equal steps are not equal energies.
+   *
+   * Sampling line. A pole of r_p sits at k0 + i Gamma and draws a Lorentzian of
+   * width Gamma along the real axis. For a good metal well below omega_sp,
+   * Gamma is a few hundredths of a cell: a grid on the real axis then catches
+   * the ridge at a random distance from its centre in each row and draws it as
+   * a string of beads, and with gamma = 0 it does not catch it at all. So each
+   * row is evaluated at k - i eta, eta = half a cell. That is half a cell
+   * FURTHER from the pole, on the side where k_z keeps its physical branch, and
+   * it turns the width into Gamma + eta without moving the centre: the ridge is
+   * drawn where it is, as wide as the grid can resolve. The tooltip and the CSV
+   * are not affected; they evaluate at the real k.
+   */
+  function reflectionMap(plotWidth: number, plotHeight: number): RpMap {
+    const ranges = rangeDisplay();
+    const nx = clamp(Math.round(plotWidth / RP_CELL_PX), 16, RP_MAX_NX);
+    const ny = clamp(Math.round(plotHeight / RP_CELL_PX), 16, RP_MAX_NY);
+    const key = JSON.stringify([
+      state.layers.map(layer => [layer.epsInf, layer.wpEv, layer.gammaEv, layer.thicknessNm]),
+      ranges.xMin, ranges.xMax, ranges.yMin, ranges.yMax, state.xUnit, state.yUnit,
+      kpReferenceNm(), wpReferenceEv(), wpAxisReferenceEv(), nx, ny,
+    ]);
+    if (rpMapCache && rpMapCache.key === key) return rpMapCache;
+
+    const kNm = new Float64Array(nx);
+    for (let i = 0; i < nx; i++) {
+      kNm[i] = displayToKNm(ranges.xMin + (i + 0.5) / nx * (ranges.xMax - ranges.xMin));
+    }
+    const etaPerNm = 0.5 * Math.abs(kNm[1] - kNm[0]);
+    const re = new Float64Array(nx * ny).fill(Number.NaN);
+    const im = new Float64Array(nx * ny).fill(Number.NaN);
+    const rowRe = new Float64Array(nx);
+    const rowIm = new Float64Array(nx);
+    for (let j = 0; j < ny; j++) {
+      const energyEv = displayToEnergyEv(ranges.yMin + (j + 0.5) / ny * (ranges.yMax - ranges.yMin));
+      if (!(energyEv > 0) || !Number.isFinite(energyEv)) continue;
+      const { eps, dNm } = reflectionStackAt(energyEv);
+      rpRow(energyEv, kNm, -etaPerNm, eps, dNm, {}, rowRe, rowIm);
+      re.set(rowRe, j * nx);
+      im.set(rowIm, j * nx);
+    }
+    rpMapCache = { key, nx, ny, re, im, etaPerNm, limit: {} };
+    return rpMapCache;
+  }
+
+  /**
+   * Colour scale. r_p is of order one for a propagating wave (|r_p| <= 1 for a
+   * passive stack) and grows without bound towards a pole, so a linear scale
+   * set by the maximum shows a ridge on black and nothing else, and one set by
+   * the background shows a saturated blob. The value is therefore compressed
+   * as sign(v) log10(1 + |v|): close to linear below 1, where the ordinary
+   * reflection lives, and logarithmic above it, where the ridge does. This is
+   * also how the reference figures of the Python package are drawn.
+   *
+   * The upper limit is the 99.9th percentile of the compressed magnitudes on
+   * the sampled grid, not their maximum: a handful of cells can land almost on
+   * a pole (or on the 0/0 of a grazing point) and one such cell must not set
+   * the scale for the whole map. It is not allowed below log10(2), the
+   * compressed value of 1, so that a map with no ridge in it is not stretched
+   * into noise.
+   */
+  function rpCompress(value: number): number {
+    return Math.sign(value) * Math.log10(1 + Math.abs(value));
+  }
+
+  function rpExpand(compressed: number): number {
+    return Math.sign(compressed) * (Math.pow(10, Math.abs(compressed)) - 1);
+  }
+
+  function reflectionLimit(map: RpMap, part: RpPart): number {
+    const known = map.limit[part];
+    if (known !== undefined) return known;
+    const magnitudes: number[] = [];
+    for (let index = 0; index < map.re.length; index++) {
+      const value = rpPartOf(map.re[index], map.im[index], part);
+      if (Number.isFinite(value)) magnitudes.push(Math.abs(rpCompress(value)));
+    }
+    magnitudes.sort((a, b) => a - b);
+    const percentile = magnitudes.length
+      ? magnitudes[Math.min(magnitudes.length - 1, Math.floor(0.999 * magnitudes.length))]
+      : 0;
+    const limit = Math.max(Math.log10(2), percentile);
+    map.limit[part] = limit;
+    return limit;
+  }
+
+  /**
+   * Signed Re r_p takes the diverging map, symmetric about zero (white). Im r_p
+   * and |r_p| take magma from zero up; a negative Im r_p, which a passive stack
+   * only has inside the light cone, is drawn as zero.
+   */
+  function rpColor(value: number, limit: number, part: RpPart): number[] {
+    const compressed = rpCompress(value) / limit;
+    return part === 're' ? divmap(0.5 + 0.5 * compressed) : magma(compressed);
+  }
+
+  /** The map as an image of one pixel per cell, redrawn only when the map or the part changes. */
+  function reflectionImage(map: RpMap, part: RpPart): HTMLCanvasElement {
+    const key = `${part}|${map.key}`;
+    if (rpImageCache && rpImageCache.key === key) return rpImageCache.canvas;
+    const limit = reflectionLimit(map, part);
+    const off = rpImageCache?.canvas ?? document.createElement('canvas');
+    off.width = map.nx;
+    off.height = map.ny;
+    const octx = off.getContext('2d')!;
+    const img = octx.createImageData(map.nx, map.ny);
+    for (let j = 0; j < map.ny; j++) {
+      for (let i = 0; i < map.nx; i++) {
+        const index = j * map.nx + i;
+        const value = rpPartOf(map.re[index], map.im[index], part);
+        // rows run upward in the map and downward in the image
+        const pixel = ((map.ny - 1 - j) * map.nx + i) * 4;
+        if (!Number.isFinite(value)) continue; // left transparent: the chart background shows
+        const rgb = rpColor(value, limit, part);
+        img.data[pixel] = rgb[0];
+        img.data[pixel + 1] = rgb[1];
+        img.data[pixel + 2] = rgb[2];
+        img.data[pixel + 3] = 255;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    rpImageCache = { key, canvas: off };
+    return off;
+  }
+
+  /**
+   * The colorbar. It lies along the top margin, above the plot, and not in a
+   * widened right margin as the other heatmaps of this lab have it: a wider
+   * margin would make this view's plot rectangle narrower than the dispersion
+   * view's, and the two must coincide.
+   */
+  function drawReflectionColorbar(
+    ctx: CanvasRenderingContext2D,
+    plot: { left: number; top: number; width: number; height: number },
+    limit: number,
+    part: RpPart,
+    theme: ReturnType<typeof chartTheme>,
+  ) {
+    const signed = part === 're';
+    const barHeight = 8;
+    const barWidth = Math.round(Math.min(140, plot.width * 0.3));
+    const y = plot.top - barHeight - 9;
+    ctx.save();
+    ctx.font = '11px Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const top = rpExpand(limit);
+    const highText = (signed ? '+' : '') + fmt(top, 2);
+    const lowText = signed ? `\u2212${fmt(top, 2)}` : '0';
+    const barRight = Math.round(plot.left + plot.width - ctx.measureText(highText).width - 6);
+    const barLeft = barRight - barWidth;
+    for (let i = 0; i < barWidth; i++) {
+      const position = signed ? 2 * i / (barWidth - 1) - 1 : i / (barWidth - 1);
+      const rgb = rpColor(rpExpand(position * limit), limit, part);
+      ctx.fillStyle = `rgb(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0})`;
+      ctx.fillRect(barLeft + i, y, 1, barHeight);
+    }
+    ctx.strokeStyle = theme.grid;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barLeft, y, barWidth, barHeight);
+    ctx.fillStyle = theme.textSoft;
+    ctx.textAlign = 'left';
+    ctx.fillText(highText, barRight + 6, y + barHeight / 2);
+    ctx.textAlign = 'right';
+    ctx.fillText(lowText, barLeft - 6, y + barHeight / 2);
+    const lowWidth = ctx.measureText(lowText).width;
+    ctx.fillStyle = theme.text;
+    ctx.font = '700 11px Inter, system-ui, sans-serif';
+    ctx.fillText(`${rpPartLabel(part)} (log scale)`, barLeft - 6 - lowWidth - 10, y + barHeight / 2);
+    if (signed) {
+      // zero, at the white centre of the diverging map
+      ctx.strokeStyle = theme.textSoft;
+      ctx.beginPath();
+      ctx.moveTo(barLeft + barWidth / 2, y + barHeight);
+      ctx.lineTo(barLeft + barWidth / 2, y + barHeight + 3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The legend line of the reflection view: what is drawn, of what, and how it is coloured. */
+  function reflectionLegendHtml(): string {
+    const part = state.rpPart;
+    const name = part === 're'
+      ? 'Re r<sub>p</sub>'
+      : part === 'im'
+        ? 'Im r<sub>p</sub> (loss function)'
+        : '|r<sub>p</sub>|';
+    return `
+      <span class="legend-row">
+        <span class="legend-item">
+          <span>${name} of the whole ${state.layers.length}-layer stack, p polarisation, incident from layer 1,
+          with each layer's damping &gamma;. The surface plasmon modes are its poles: the bright ridge.
+          Colour follows log<sub>10</sub>(1 + |value|)${part === 'im' ? '; a negative value is drawn as zero' : ''}.</span>
+        </span>
+      </span>
+    `;
+  }
+
   function drawChart() {
     const theme = chartTheme();
+    const lengthView = isLengthView();
+    const reflectionView = isReflectionView();
+    const complexDispersion = usesComplexDispersion();
+
+    // The complex dispersion reads the same solved mode set as the two length
+    // views, so that solve has to happen before the branches are chosen, not
+    // after it as it did when only a length view needed it.
+    if ((lengthView || complexDispersion) && lengthBranchesDirty) {
+      solvedLengthBranches = computeLengthBranches();
+      lengthBranchesDirty = false;
+    }
     if (branchesDirty) {
-      solvedBranches = computeBranches();
+      solvedRealBranches = computeBranches();
       solveCounter += 1;
       branchesDirty = false;
     }
+    // Both methods stay cached; switching between them redraws and never
+    // re-solves, which is what makes the comparison quick enough to flick.
+    solvedBranches = complexDispersion ? complexDispersionBranches() : solvedRealBranches;
     currentBranches = visibleBranchesFrom(solvedBranches);
     const visibleLayerEntries = layerLegendEntries(currentBranches);
-    syncSurfaceLimitKeys(visibleLayerEntries);
+    currentLengthCurves = lengthView ? lengthCurvesFrom(visibleLengthBranches()) : [];
+
+    // The guideline list is settled after the length curves are, because a
+    // length view falls back to them, and the same list has to feed both the
+    // prune and the markup or a ticked box would untick itself on the next draw.
+    const guidelineEntries = guidelineLayerEntries(visibleLayerEntries);
+    syncSurfaceLimitKeys(guidelineEntries);
 
     const rect = chartWrap.getBoundingClientRect();
     const width = Math.max(320, rect.width || 760);
@@ -4154,15 +5512,19 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       top: margin.top,
       width: width - margin.left - margin.right,
       height: height - margin.top - margin.bottom,
-      xMin: ranges.xMin,
-      xMax: ranges.xMax,
+      // In the length views the horizontal axis is log: xMin/xMax then hold
+      // log10 of the length, as the TMM module's log axis holds log10 of y.
+      xMin: lengthView ? Math.log10(Math.max(LOG_FLOOR, ranges.xMin)) : ranges.xMin,
+      xMax: lengthView ? Math.log10(Math.max(LOG_FLOOR, ranges.xMax)) : ranges.xMax,
       yMin: ranges.yMin,
       yMax: ranges.yMax,
+      logX: lengthView,
     };
     lastPlot = plot;
 
     const xToPx = (x: number) => plot.left + (x - plot.xMin) / (plot.xMax - plot.xMin) * plot.width;
     const yToPx = (y: number) => plot.top + plot.height - (y - plot.yMin) / (plot.yMax - plot.yMin) * plot.height;
+    const lengthToPx = (length: number) => xToPx(Math.log10(Math.max(LOG_FLOOR, length)));
 
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = theme.bg;
@@ -4178,13 +5540,39 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     ctx.fillStyle = theme.textSoft;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    for (const tick of xTicks) {
+    for (const tick of plot.logX ? [] : xTicks) {
       const x = xToPx(tick);
       ctx.beginPath();
       ctx.moveTo(x, plot.top);
       ctx.lineTo(x, plot.top + plot.height);
       ctx.stroke();
       ctx.fillText(fmt(tick, 4), x, plot.top + plot.height + 8);
+    }
+    if (plot.logX) {
+      for (let e = Math.ceil(plot.xMin - 1e-9); e <= plot.xMax + 1e-9; e++) {
+        const x = xToPx(e);
+        ctx.beginPath();
+        ctx.moveTo(x, plot.top);
+        ctx.lineTo(x, plot.top + plot.height);
+        ctx.stroke();
+        ctx.fillText(`10^${e}`, x, plot.top + plot.height + 8);
+      }
+      // A range of two decades or less would carry at most three labels, so it
+      // also marks 2 and 5 within each decade.
+      if (plot.xMax - plot.xMin <= 2) {
+        for (let e = Math.floor(plot.xMin); e <= plot.xMax; e++) {
+          for (const mantissa of [2, 5]) {
+            const position = e + Math.log10(mantissa);
+            if (position < plot.xMin || position > plot.xMax) continue;
+            const x = xToPx(position);
+            ctx.beginPath();
+            ctx.moveTo(x, plot.top);
+            ctx.lineTo(x, plot.top + plot.height);
+            ctx.stroke();
+            ctx.fillText(fmt(mantissa * Math.pow(10, e), 3), x, plot.top + plot.height + 8);
+          }
+        }
+      }
     }
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -4195,6 +5583,17 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       ctx.lineTo(plot.left + plot.width, y);
       ctx.stroke();
       ctx.fillText(fmt(tick, 4), plot.left - 10, y);
+    }
+
+    // The reflection map fills the plot rectangle, over the grid lines and
+    // under the frame; the tick labels outside it stay as they are.
+    if (reflectionView) {
+      const map = reflectionMap(plot.width, plot.height);
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(reflectionImage(map, state.rpPart), plot.left, plot.top, plot.width, plot.height);
+      ctx.restore();
+      drawReflectionColorbar(ctx, plot, reflectionLimit(map, state.rpPart), state.rpPart, theme);
     }
 
     ctx.strokeStyle = theme.text;
@@ -4213,22 +5612,37 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     ctx.fillText(yLabel(), 0, 0);
     ctx.restore();
 
-    if (state.showLight) {
-      drawReferenceLine(ctx, plot, 1.0, '#64748B', 'light', [5, 5]);
+    // The light line, the tailored slope and the surface limit are lines in the
+    // energy-momentum plane; against a length axis they are not drawn.
+    // Over the dark end of magma the slate light line would vanish, so there it
+    // is drawn in white; the diverging map of Re r_p is light and keeps slate.
+    if (!lengthView && state.showLight) {
+      const lightColor = reflectionView && state.rpPart !== 're' ? 'rgba(255,255,255,0.85)' : '#64748B';
+      drawReferenceLine(ctx, plot, 1.0, lightColor, 'light', [5, 5]);
     }
-    if (state.showTailored && state.tailoredSlope > 0) {
+    if (!lengthView && state.showTailored && state.tailoredSlope > 0) {
       drawReferenceLine(ctx, plot, state.tailoredSlope, '#F97316', `${fmt(state.tailoredSlope, 3)} c`, [2, 5]);
     }
+    // The guidelines are drawn in every view: they are there to be read across
+    // them, so a line set on the dispersion carries over to the reflection map
+    // and to both lengths at the same height.
     if (state.showSurfaceLimit) {
-      visibleLayerEntries.forEach(entry => {
+      // The magma map of Im r_p and |r_p| is dark and the diverging map of
+      // Re r_p is light, so the halo flips to whichever the line needs.
+      const halo = reflectionView
+        ? (state.rpPart === 're' ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.9)')
+        : undefined;
+      guidelineEntries.forEach(entry => {
         const key = surfaceLimitKeyForLayer(entry.layerIndex);
         if (state.surfaceLimitKeys.includes(key)) {
-          drawHorizontalReference(ctx, plot, surfaceLimitY(entry), entry.color, `wp/sqrt(${fmt(surfaceLimitDenominator(key), 3)})`);
+          drawHorizontalReference(ctx, plot, surfaceLimitY(entry), entry.color, `wp/sqrt(${fmt(surfaceLimitDenominator(key), 3)})`, halo);
         }
       });
     }
 
-    for (const curve of currentBranches) {
+    // The dispersion curves are not laid over the reflection map: the map is
+    // there to be compared with them, by switching views.
+    for (const curve of lengthView || reflectionView ? [] : currentBranches) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(plot.left, plot.top, plot.width, plot.height);
@@ -4262,52 +5676,103 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       ctx.restore();
     }
 
-    if (hoveredPoint) {
+    for (const curve of currentLengthCurves) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(plot.left, plot.top, plot.width, plot.height);
+      ctx.clip();
+      ctx.strokeStyle = curve.color;
+      ctx.lineWidth = curve.branch.layerIndex === selectedLayerIndices()[0] ? 2.8 : 2.2;
+      ctx.setLineDash(curve.dash ?? []);
+      for (const segment of curve.branch.segments) {
+        ctx.beginPath();
+        let started = false;
+        for (const point of segment) {
+          const length = point[curve.quantity];
+          const y = energyToY(point.energyEv);
+          if (!plottableLength(length) || !Number.isFinite(y)) {
+            started = false;
+            continue;
+          }
+          const px = lengthToPx(nmToLengthX(length));
+          const py = yToPx(y);
+          if (!started) {
+            ctx.moveTo(px, py);
+            started = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      // An end where the SOLVER stopped is not an end of the mode, and must
+      // not look like one: it gets a cross. A mode that leaves the light cone
+      // or stops propagating simply ends.
+      const points = curve.branch.segments.flat().filter(point => plottableLength(point[curve.quantity]));
+      const stops = [
+        curve.branch.lowEnd === 'gave-up' ? points[0] : undefined,
+        curve.branch.highEnd === 'gave-up' ? points[points.length - 1] : undefined,
+      ];
+      ctx.lineWidth = 2;
+      for (const point of stops) {
+        if (!point) continue;
+        const px = lengthToPx(nmToLengthX(point[curve.quantity]));
+        const py = yToPx(energyToY(point.energyEv));
+        ctx.beginPath();
+        ctx.moveTo(px - 5, py - 5);
+        ctx.lineTo(px + 5, py + 5);
+        ctx.moveTo(px - 5, py + 5);
+        ctx.lineTo(px + 5, py - 5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const hoverMark = reflectionView ? null : lengthView ? hoveredLength : hoveredPoint;
+    if (hoverMark) {
       ctx.save();
       ctx.beginPath();
       ctx.rect(plot.left, plot.top, plot.width, plot.height);
       ctx.clip();
       ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = hoveredPoint.curve.color;
+      ctx.strokeStyle = hoverMark.curve.color;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(hoveredPoint.px, plot.top);
-      ctx.lineTo(hoveredPoint.px, plot.top + plot.height);
-      ctx.moveTo(plot.left, hoveredPoint.py);
-      ctx.lineTo(plot.left + plot.width, hoveredPoint.py);
+      ctx.moveTo(hoverMark.px, plot.top);
+      ctx.lineTo(hoverMark.px, plot.top + plot.height);
+      ctx.moveTo(plot.left, hoverMark.py);
+      ctx.lineTo(plot.left + plot.width, hoverMark.py);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = hoveredPoint.curve.color;
+      ctx.fillStyle = hoverMark.curve.color;
       ctx.strokeStyle = theme.bg;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(hoveredPoint.px, hoveredPoint.py, 4.5, 0, Math.PI * 2);
+      ctx.arc(hoverMark.px, hoverMark.py, 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
 
-    const branchLegend = visibleLayerEntries
-      .map(entry => {
-        const key = surfaceLimitKeyForLayer(entry.layerIndex);
-        const checked = state.showSurfaceLimit && state.surfaceLimitKeys.includes(key);
-        const safeLabel = entry.label.replace(/[<>&"]/g, '');
-        return `
+    const guidelineRows = guidelineEntries.map(surfaceLimitRowHtml).join('');
+    // Every view carries the guideline controls, and they go FIRST in all four so
+    // the tick box keeps the same place on screen as you switch between them.
+    // Whatever else a view has to say — the reflection caption, a length view's
+    // line-by-line list — follows underneath.
+    chartLegend.innerHTML = reflectionView ? guidelineRows + reflectionLegendHtml() : lengthView
+      ? guidelineRows + currentLengthCurves.map(curve => `
           <span class="legend-row">
-            <span class="legend-item" style="color:${entry.color}">
-              <span class="legend-swatch"></span>${safeLabel}
+            <span class="legend-item" style="color:${curve.color}">
+              <span class="legend-line${curve.dash ? ' legend-line--dash' : ''}"></span>${curve.legend.replace(/[<>&"]/g, '')}
             </span>
-            <label class="surface-limit-control" style="color:${entry.color}">
-              <input type="checkbox" data-surface-limit-key="${key}" ${checked ? 'checked' : ''}>
-              <span>&omega;<sub>p</sub>/sqrt(</span>
-              <input type="number" class="surface-limit-input" data-surface-denominator="true" data-surface-limit-key="${key}" value="${fmt(surfaceLimitDenominator(key), 4)}" min="0.05" step="0.05">
-              <span>)</span>
-            </label>
           </span>
-        `;
-      })
-      .filter(Boolean);
-    chartLegend.innerHTML = branchLegend.join('');
+        `).join('')
+      : guidelineRows;
+
+    const note = lengthViewNote() || dispersionViewNote();
+    chartNote.textContent = note;
+    chartNote.hidden = !note;
 
     (window as Window & {
       surfacePlasmonDebug?: {
@@ -4315,6 +5780,10 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
         getAllBranches: () => Array<{ label: string; layerIndex: number; color: string; dashed: boolean; referenceWpEv: number | null; points: BranchPoint[]; segments: BranchPoint[][] }>
         getAxisState: () => { yUnit: AxisY; wpAxisLayerIndex: number; wpAxisReferenceEv: number; yLabel: string }
         getSolveCount: () => number
+        getPlotRect: () => { left: number; top: number; width: number; height: number } | null
+        getReflectionMap: () => { nx: number; ny: number; etaPerNm: number; re: Float64Array; im: Float64Array } | null
+        getLengthBranches: () => Array<{ label: string; layerIndex: number; color: string; lowEnd: ModeEnd; highEnd: ModeEnd; symmetric: boolean; points: LengthPoint[] }>
+        getLengthSolve: () => typeof lengthSolveInfo
       }
     }).surfacePlasmonDebug = {
       getBranches: () => currentBranches.map(curve => ({
@@ -4342,6 +5811,22 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
         yLabel: yLabel(),
       }),
       getSolveCount: () => solveCounter,
+      getPlotRect: () => (lastPlot
+        ? { left: lastPlot.left, top: lastPlot.top, width: lastPlot.width, height: lastPlot.height }
+        : null),
+      getReflectionMap: () => (rpMapCache
+        ? { nx: rpMapCache.nx, ny: rpMapCache.ny, etaPerNm: rpMapCache.etaPerNm, re: rpMapCache.re, im: rpMapCache.im }
+        : null),
+      getLengthBranches: () => solvedLengthBranches.map(branch => ({
+        label: branch.label,
+        layerIndex: branch.layerIndex,
+        color: branch.color,
+        lowEnd: branch.lowEnd,
+        highEnd: branch.highEnd,
+        symmetric: branch.symmetric,
+        points: branch.segments.flat().map(point => ({ ...point })),
+      })),
+      getLengthSolve: () => ({ ...lengthSolveInfo }),
     };
 
     updateOutputs();
@@ -4372,6 +5857,22 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       <span><strong>X axis:</strong> ${xTooltipLabel()} = ${fmt(currentX, 5)}</span>
       <span><strong>Y axis:</strong> ${yTooltipLabel()} = ${fmt(currentY, 5)}</span>
     `;
+    placeTooltip(mouseX, mouseY);
+  }
+
+  function updateLengthTooltip(mouseX: number, mouseY: number, hover: HoveredLength) {
+    const length = nmToLengthX(hover.point[hover.curve.quantity]);
+    const currentY = energyToY(hover.point.energyEv);
+    chartTooltip.hidden = false;
+    chartTooltip.innerHTML = `
+      <span><strong>Title:</strong> <b style="color:${hover.curve.color}">${hover.curve.label.replace(/[<>&"]/g, '')}</b></span>
+      <span><strong>X axis:</strong> ${lengthQuantityName()} (${state.lengthUnit === 'um' ? '&mu;m' : 'nm'}) = ${fmt(length, 5)}</span>
+      <span><strong>Y axis:</strong> ${yTooltipLabel()} = ${fmt(currentY, 5)}</span>
+    `;
+    placeTooltip(mouseX, mouseY);
+  }
+
+  function placeTooltip(mouseX: number, mouseY: number) {
     const wrapWidth = chartWrap.clientWidth;
     const wrapHeight = chartWrap.clientHeight;
     const tooltipWidth = chartTooltip.offsetWidth || 220;
@@ -4382,7 +5883,92 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     chartTooltip.style.top = `${top}px`;
   }
 
+  function handleLengthHover(event: MouseEvent) {
+    if (!lastPlot || !lastPlot.logX) return;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+    const plot = lastPlot;
+    const inside = mouseX >= plot.left && mouseX <= plot.left + plot.width
+      && mouseY >= plot.top && mouseY <= plot.top + plot.height;
+    let best: HoveredLength | null = null;
+    let bestDistance = Infinity;
+
+    if (inside) {
+      for (const curve of currentLengthCurves) {
+        for (const segment of curve.branch.segments) {
+          for (const point of segment) {
+            const length = point[curve.quantity];
+            if (!plottableLength(length)) continue;
+            const x = Math.log10(Math.max(LOG_FLOOR, nmToLengthX(length)));
+            const y = energyToY(point.energyEv);
+            if (x < plot.xMin || x > plot.xMax || y < plot.yMin || y > plot.yMax) continue;
+            const px = plot.left + (x - plot.xMin) / (plot.xMax - plot.xMin) * plot.width;
+            const py = plot.top + plot.height - (y - plot.yMin) / (plot.yMax - plot.yMin) * plot.height;
+            const distance = (px - mouseX) ** 2 + (py - mouseY) ** 2;
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              best = { curve, point, px, py };
+            }
+          }
+        }
+      }
+    }
+
+    if (!best || bestDistance > 24 ** 2) {
+      hoveredLength = null;
+      chartTooltip.hidden = true;
+      drawChart();
+      return;
+    }
+
+    hoveredLength = best;
+    updateLengthTooltip(mouseX, mouseY, best);
+    drawChart();
+  }
+
+  /**
+   * The reflection view has no curve to snap to: the tooltip reads r_p under
+   * the cursor, at the real wavevector (not on the map's offset sampling line).
+   * Nothing is marked on the canvas, so there is nothing to redraw.
+   */
+  function handleReflectionHover(event: MouseEvent) {
+    if (!lastPlot) return;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+    const plot = lastPlot;
+    const inside = mouseX >= plot.left && mouseX <= plot.left + plot.width
+      && mouseY >= plot.top && mouseY <= plot.top + plot.height;
+    const x = plot.xMin + (mouseX - plot.left) / plot.width * (plot.xMax - plot.xMin);
+    const y = plot.yMin + (plot.top + plot.height - mouseY) / plot.height * (plot.yMax - plot.yMin);
+    const r = inside ? reflectionAt(displayToEnergyEv(y), displayToKNm(x)) : null;
+    if (!r) {
+      chartTooltip.hidden = true;
+      return;
+    }
+    const mark = (part: RpPart, text: string) => (part === state.rpPart ? `<b>${text}</b>` : text);
+    chartTooltip.hidden = false;
+    chartTooltip.innerHTML = `
+      <span><strong>Title:</strong> <b>Reflection coefficient r<sub>p</sub></b></span>
+      <span><strong>X axis:</strong> ${xTooltipLabel()} = ${fmt(x, 5)}</span>
+      <span><strong>Y axis:</strong> ${yTooltipLabel()} = ${fmt(y, 5)}</span>
+      <span>${mark('re', `Re r<sub>p</sub> = ${fmt(r.re, 4)}`)}</span>
+      <span>${mark('im', `Im r<sub>p</sub> = ${fmt(r.im, 4)}`)}</span>
+      <span>${mark('abs', `|r<sub>p</sub>| = ${fmt(Math.hypot(r.re, r.im), 4)}`)}</span>
+    `;
+    placeTooltip(mouseX, mouseY);
+  }
+
   function handleCanvasHover(event: MouseEvent) {
+    if (isReflectionView()) {
+      handleReflectionHover(event);
+      return;
+    }
+    if (isLengthView()) {
+      handleLengthHover(event);
+      return;
+    }
     if (!lastPlot || !currentBranches.length) return;
     const rect = canvas.getBoundingClientRect();
     const mouseX = event.clientX - rect.left;
@@ -4447,8 +6033,10 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     syncUnitButtons();
     syncDisplayButtons();
     syncReferenceControls();
+    syncViewControls();
     syncRangeInputs();
     hoveredPoint = null;
+    hoveredLength = null;
     chartTooltip.hidden = true;
     drawChart();
   }
@@ -4458,7 +6046,13 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     const xMax = Number.parseFloat(($('x-max') as HTMLInputElement).value);
     const yMin = Number.parseFloat(($('y-min') as HTMLInputElement).value);
     const yMax = Number.parseFloat(($('y-max') as HTMLInputElement).value);
-    if (Number.isFinite(xMin) && Number.isFinite(xMax) && xMax > xMin) {
+    if (isLengthView()) {
+      // A log axis has no zero: a bound at or below it is ignored, like any
+      // other range that does not order.
+      if (Number.isFinite(xMin) && Number.isFinite(xMax) && xMin > 0 && xMax > xMin) {
+        setLengthRangeNm(lengthXToNm(xMin), lengthXToNm(xMax));
+      }
+    } else if (Number.isFinite(xMin) && Number.isFinite(xMax) && xMax > xMin) {
       state.qMin = Math.max(0, xToQ(xMin));
       state.qMax = Math.max(state.qMin + 1e-4, xToQ(xMax));
     }
@@ -4492,13 +6086,144 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
    * symmetric and antisymmetric modes), and exporting only the one the legend
    * happens to list first silently dropped half the plotted data.
    */
+  /**
+   * The length views' export: one row per energy and guided mode, with the
+   * lengths in nm whatever unit the axis shows, and the complex wavevector
+   * they come from. Only energies with a plotted length are written.
+   */
+  function currentLengthCsv(): string {
+    const propagation = state.view === 'propagation';
+    const quantities: LengthQuantity[] = propagation ? ['lPropNm'] : ['zetaTopNm', 'zetaBottomNm'];
+    const branches = visibleLengthBranches()
+      .map(branch => ({
+        branch,
+        points: ([] as LengthPoint[]).concat(...branch.segments)
+          .filter(point => quantities.some(quantity => plottableLength(point[quantity]))),
+      }))
+      .filter(entry => entry.points.length);
+    const last = state.layers.length - 1;
+    const lines = [
+      '# Surface Plasmons Heterostructures Lab',
+      propagation
+        ? '# view=propagation length: 1/e decay length of the INTENSITY along the stack, 1/(2 Im q)'
+        : '# view=confinement length: 1/e penetration depths of the FIELD AMPLITUDE, 1/Re kappa, into the two semi-infinite outer media only',
+      `# guided TM modes of the whole ${state.layers.length}-medium stack (transfer matrix), damped Drude permittivity eps = eps_inf - wp^2/(E (E + i gamma))`,
+      `# stack, top to bottom: ${state.layers.map((layer, index) => (index === 0 || index === last ? layer.name : `${layer.name} [${fmt(layer.thicknessNm, 6)} nm]`)).join(' / ')}`,
+      `# modes followed by continuation from ${LENGTH_SWEEP_SAMPLES} uniform energy samples, refined where a length moves by more than 0.04 decades; a mode's end is located to one uniform sample`,
+      '# a row exists only where the mode is guided (outside the light line of both outer media, Re q > Im q); no row means no mode there',
+      `# modes found=${solvedLengthBranches.length}, plotted=${branches.length} (the "branch" column matches the chart legend)`,
+    ];
+    if (lengthSolveInfo.failed) lines.push(`# the mode solver could not take this stack: ${lengthSolveInfo.failed}`);
+    if (lengthSolveInfo.seedsLost) {
+      lines.push(`# ${lengthSolveInfo.seedsLost} root(s) found by a seed scan could not be continued to this stack; a mode may be missing`);
+    }
+    branches.forEach((entry, index) => {
+      const points = entry.points;
+      lines.push(
+        `#   branch ${index + 1}: ${entry.branch.label} \u2014 layer ${entry.branch.layerIndex + 1}, `
+        + `${points.length} points, ${points[0].energyEv.toPrecision(6)} to ${points[points.length - 1].energyEv.toPrecision(6)} eV, `
+        + `low end: ${lengthEndText(entry.branch.lowEnd)}, high end: ${lengthEndText(entry.branch.highEnd)}`,
+      );
+    });
+    lines.push(propagation
+      ? 'branch,layer,energy_eV,propagation_length_nm,mode_wavelength_nm,re_q_per_nm,im_q_per_nm'
+      : 'branch,layer,energy_eV,penetration_top_nm,penetration_bottom_nm,re_q_per_nm,im_q_per_nm');
+    for (const entry of branches) {
+      for (const point of entry.points) {
+        const values = propagation
+          ? [point.energyEv, point.lPropNm, point.lambdaSppNm]
+          : [point.energyEv, point.zetaTopNm, point.zetaBottomNm];
+        lines.push([
+          csvField(entry.branch.label),
+          String(entry.branch.layerIndex + 1),
+          ...[...values, point.qRe, point.qIm]
+            .map(value => (Number.isFinite(value) ? Number(value).toPrecision(9) : '')),
+        ].join(','));
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  /** Why a mode's curve stops, in words, for the export. */
+  function lengthEndText(end: ModeEnd): string {
+    if (end === 'window') return 'edge of the plotted window';
+    if (end === 'unbound') return 'mode crosses a light line (no longer bound)';
+    if (end === 'overdamped') return 'mode stops propagating (Re q < Im q)';
+    if (end === 'merged') return 'joins a branch already followed';
+    return 'SOLVER STOPPED (not a cut-off of the mode)';
+  }
+
+  /**
+   * The reflection view's export: r_p on a grid over the plotted window, one
+   * row per cell. The grid is uniform in the plotted axes like the map, but it
+   * is its own (RP_CSV_NX x RP_CSV_NY, whatever the canvas size) and it is
+   * evaluated at the REAL wavevector, so the numbers are r_p itself and not the
+   * half-cell-smoothed values the picture is coloured from. All three parts are
+   * written whichever one is on screen.
+   */
+  function currentReflectionCsv(): string {
+    const ranges = rangeDisplay();
+    const wp = wpReferenceEv();
+    const kp = kpReferenceNm();
+    const lines = [
+      '# Surface Plasmons Heterostructures Lab',
+      '# view=reflection coefficient: r_p of the whole stack, p (TM) polarisation, wave incident from layer 1 (top)',
+      '# recurrence over interfaces (Goncalves & Peres Eq. 4.123), damped Drude permittivity eps = eps_inf - wp^2/(E (E + i gamma))',
+      `# displayed part=${state.rpPart}; all of re, im and abs are written`,
+      `# wp_ref_eV=${wp}, kp_ref_nm^-1=${kp} (q = k/kp_ref, u = E/wp_ref)`,
+      `# grid=${RP_CSV_NX}x${RP_CSV_NY}, uniform in the plotted axes, evaluated at real k`,
+      '# the on-screen map is evaluated half a map cell below the real k axis so that a pole narrower than a cell is still drawn; this file is not',
+    ];
+    state.layers.forEach((layer, index) => {
+      const outer = index === 0 || index === state.layers.length - 1;
+      lines.push(
+        `#   layer ${index + 1}: ${layer.name} \u2014 eps_inf=${layer.epsInf}, wp_eV=${layer.wpEv}, gamma_eV=${layer.gammaEv}, `
+        + (outer ? 'semi-infinite' : `thickness_nm=${layer.thicknessNm}`),
+      );
+    });
+    lines.push('q,k_nm^-1,k_cm^-1,u,energy_eV,re_rp,im_rp,abs_rp');
+    const kNm = new Float64Array(RP_CSV_NX);
+    for (let i = 0; i < RP_CSV_NX; i++) {
+      kNm[i] = displayToKNm(ranges.xMin + (i + 0.5) / RP_CSV_NX * (ranges.xMax - ranges.xMin));
+    }
+    const rowRe = new Float64Array(RP_CSV_NX);
+    const rowIm = new Float64Array(RP_CSV_NX);
+    for (let j = 0; j < RP_CSV_NY; j++) {
+      const energyEv = displayToEnergyEv(ranges.yMin + (j + 0.5) / RP_CSV_NY * (ranges.yMax - ranges.yMin));
+      if (!(energyEv > 0) || !Number.isFinite(energyEv)) continue;
+      const { eps, dNm } = reflectionStackAt(energyEv);
+      rpRow(energyEv, kNm, 0, eps, dNm, {}, rowRe, rowIm);
+      for (let i = 0; i < RP_CSV_NX; i++) {
+        lines.push([
+          kNm[i] / kp, kNm[i], kNm[i] * 1e7, energyEv / wp, energyEv,
+          rowRe[i], rowIm[i], Math.hypot(rowRe[i], rowIm[i]),
+        ].map(value => (Number.isFinite(value) ? Number(value).toPrecision(9) : '')).join(','));
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  /** File stem for the PNG and CSV exports; the dispersion view keeps its old name. */
+  function exportBasename(): string {
+    if (state.view === 'reflection') return 'heterostructures_surface_plasmons_reflection_coefficient';
+    if (state.view === 'propagation') return 'heterostructures_surface_plasmons_propagation_length';
+    if (state.view === 'confinement') return 'heterostructures_surface_plasmons_confinement_length';
+    return 'heterostructures_surface_plasmons';
+  }
+
   function currentCsv(): string {
+    if (isLengthView()) return currentLengthCsv();
+    if (isReflectionView()) return currentReflectionCsv();
     const [a, b] = activePair();
     const curves = currentBranches.filter(curve => curve.points.length);
     const lines = [
       '# Surface Plasmons Heterostructures Lab',
       `# selected interface=${a.name}/${b.name}, wp_ref_eV=${wpReferenceEv()}, kp_ref_nm^-1=${kpReferenceNm()}`,
       `# branches plotted=${curves.length} (all are included below; the "branch" column matches the chart legend)`,
+      usesComplexDispersion()
+        ? `# method=complex (transfer-matrix mode condition, damped Drude eps = eps_inf - wp^2/(E (E + i gamma))); `
+          + `k column is ${state.dispersionPart === 'im' ? 'Im' : 'Re'} q; epsilon_a/b_real are Re eps of the top and bottom media`
+        : '# method=real (lossless closed form, Economou); k column is q, which is real; epsilon_a/b_real are the two media of the selected interface',
     ];
     curves.forEach((curve, index) => {
       const [pa, pb] = interfacePair(curve.interfaceIndex);
@@ -4594,6 +6319,43 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     renderAll(false);
   });
 
+  $('x-length-unit-tabs').addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-len-unit]');
+    if (!button) return;
+    state.lengthUnit = button.dataset.lenUnit as AxisLength;
+    renderAll(false);
+  });
+
+  $('plot-view-tabs').addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-plot-view]');
+    if (!button) return;
+    state.view = button.dataset.plotView as PlotView;
+    renderAll(false);
+  });
+
+  $('rp-part-tabs').addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-rp-part]');
+    if (!button) return;
+    state.rpPart = button.dataset.rpPart as RpPart;
+    renderAll(false);
+  });
+
+  // Neither of these invalidates a solve: both mode sets stay cached and only
+  // the drawing changes, so the comparison is instant.
+  $('dispersion-method-tabs').addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-dispersion-method]');
+    if (!button) return;
+    state.dispersionMethod = button.dataset.dispersionMethod as DispersionMethod;
+    renderAll(false);
+  });
+
+  $('dispersion-part-tabs').addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-dispersion-part]');
+    if (!button) return;
+    state.dispersionPart = button.dataset.dispersionPart as DispersionPart;
+    renderAll(false);
+  });
+
   $('y-unit-tabs').addEventListener('click', event => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-y-unit]');
     if (!button) return;
@@ -4677,15 +6439,15 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
 
   $('dl-png').addEventListener('click', () => {
     canvas.toBlob(blob => {
-      if (blob) downloadBlob(blob, 'heterostructures_surface_plasmons.png');
+      if (blob) downloadBlob(blob, `${exportBasename()}.png`);
     }, 'image/png');
   });
 
   $('dl-csv').addEventListener('click', () => {
-    downloadBlob(new Blob([currentCsv()], { type: 'text/csv' }), 'heterostructures_surface_plasmons.csv');
+    downloadBlob(new Blob([currentCsv()], { type: 'text/csv' }), `${exportBasename()}.csv`);
   });
   function spSerialize(): string {
-    const s = { L: state.layers, ai: state.activeInterface, sel: state.selectedLayerIndices, xu: state.xUnit, yu: state.yUnit, qmin: state.qMin, qmax: state.qMax, umin: state.uMin, umax: state.uMax, ts: state.tailoredSlope, sl: state.showLight, stl: state.showTailored };
+    const s = { L: state.layers, ai: state.activeInterface, sel: state.selectedLayerIndices, xu: state.xUnit, yu: state.yUnit, qmin: state.qMin, qmax: state.qMax, umin: state.uMin, umax: state.uMax, ts: state.tailoredSlope, sl: state.showLight, stl: state.showTailored, v: state.view, rp: state.rpPart, ssl: state.showSurfaceLimit, slk: state.surfaceLimitKeys, sld: state.surfaceLimitDenominators, dm: state.dispersionMethod, dp: state.dispersionPart };
     return 'sp=' + encodeURIComponent(btoa(JSON.stringify(s)));
   }
   function spRestore(hash: string): boolean {
@@ -4704,6 +6466,26 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
       if (Number.isFinite(s.ts)) state.tailoredSlope = s.ts;
       if (typeof s.sl === 'boolean') state.showLight = s.sl;
       if (typeof s.stl === 'boolean') state.showTailored = s.stl;
+      if (s.v === 'dispersion' || s.v === 'reflection' || s.v === 'propagation' || s.v === 'confinement') state.view = s.v;
+      if (s.rp === 're' || s.rp === 'im' || s.rp === 'abs') state.rpPart = s.rp;
+      if (s.dm === 'real' || s.dm === 'complex') state.dispersionMethod = s.dm;
+      if (s.dp === 're' || s.dp === 'im') state.dispersionPart = s.dp;
+      // Guideline keys arrived later than the rest, so a link made before them
+      // simply keeps the defaults. Anything malformed is dropped rather than
+      // trusted: only layer-<n> keys and finite positive denominators get in.
+      if (typeof s.ssl === 'boolean') state.showSurfaceLimit = s.ssl;
+      if (Array.isArray(s.slk)) {
+        state.surfaceLimitKeys = s.slk.filter((key: unknown): key is string => typeof key === 'string' && /^layer-\d+$/.test(key));
+      }
+      if (s.sld && typeof s.sld === 'object' && !Array.isArray(s.sld)) {
+        const denominators: Record<string, number> = {};
+        Object.entries(s.sld as Record<string, unknown>).forEach(([key, value]) => {
+          if (!/^layer-\d+$/.test(key)) return;
+          if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return;
+          denominators[key] = value;
+        });
+        state.surfaceLimitDenominators = denominators;
+      }
       return true;
     } catch { return false; }
   }
@@ -4720,6 +6502,7 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
   canvas.addEventListener('mousemove', handleCanvasHover);
   canvas.addEventListener('mouseleave', () => {
     hoveredPoint = null;
+    hoveredLength = null;
     chartTooltip.hidden = true;
     drawChart();
   });
@@ -6080,6 +7863,9 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     perLayerAbsorption, planeWaveFieldsAtZ, fresnelAmplitudes, cx, type Cx,
   } from '../../../lib/pyramids-ldos';
   import { stokes } from '../../../lib/smith-purcell';
+  // magma and the diverging blue-white-red map now live in a shared module:
+  // the Surface plasmons module draws its reflection map with the same two.
+  import { magma, divmap } from '../../../lib/colormaps';
 
   const $p = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
   const cvarP = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888';
@@ -6454,16 +8240,6 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     const out: number[] = [];
     for (let v = Math.ceil(min / step) * step; v <= max + step * 0.01; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
     return out;
-  }
-  // magma-ish colormap
-  const MAGMA: [number, number, number][] = [
-    [0, 0, 4], [28, 16, 68], [79, 18, 123], [129, 37, 129], [181, 54, 122], [229, 80, 100], [251, 135, 97], [254, 194, 135], [252, 253, 191],
-  ];
-  function magma(t: number): number[] {
-    t = clampP(t, 0, 1) * (MAGMA.length - 1);
-    const i = Math.min(MAGMA.length - 2, Math.floor(t)), f = t - i;
-    const a = MAGMA[i], b = MAGMA[i + 1];
-    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
   }
 
   // ---- LDOS vs position --------------------------------------------------
@@ -6886,12 +8662,6 @@ import ParamsDrawer from '../../../components/ParamsDrawer.astro';
     }
     kmapCache = { key, NK, NL, xs, lamRows, rsRe, rsIm, rpRe, rpIm };
     return kmapCache;
-  }
-  // diverging colormap for signed quantities (blue → white → red)
-  function divmap(t: number): number[] {
-    t = clampP(t, 0, 1);
-    if (t < 0.5) { const u = t / 0.5; return [37 + 210 * u, 99 + 148 * u, 235 + 12 * u]; }
-    const u = (t - 0.5) / 0.5; return [247 - 27 * u, 247 - 209 * u, 247 - 209 * u];
   }
   function drawPwKmap() {
     if (!pwInputOk()) { drawPwMessage('Plane-wave incidence needs a transparent substrate (κs = 0).'); return; }

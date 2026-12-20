@@ -7,6 +7,15 @@ import {
   dmdFilmResidual,
   singleInterfaceU,
   solveScalarRoots,
+  HBARC_EV_NM as LIB_HBARC_EV_NM,
+  vacuumWavenumberPerNm,
+  epsilonDrude,
+  sppBoundModeExists,
+  interfaceWavevectorPerNm,
+  interfaceKappaPerNm,
+  interfaceLengthsNm,
+  interfaceLengthsSmallLossNm,
+  type DrudeLayer,
   type PlasmonLayer,
 } from './surface-plasmon';
 
@@ -232,5 +241,274 @@ describe('reflection ratio', () => {
     // There kappa_m/eps_m = -kappa_d/eps_d exactly, so R = 1 and x = 0 --- which
     // is what equation (3.23a) demands, since exp(-K_m d) -> 0 as d -> infinity.
     expect(xRatioForPair(q, u, METAL, VACUUM, WP)!).toBeCloseTo(0, 12);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Section 2 of the library: PHYSICAL units (eV, nm) and complex permittivity.
+// Nothing below uses the normalized variables of the tests above.
+// ---------------------------------------------------------------------------
+
+// Drude fits (epsInf, hbar*wp [eV], hbar*gamma [eV]) against air at 2.0 eV. The
+// reference lengths were computed independently and checked against an external
+// Python implementation; they are rounded, hence the 1e-3 relative tolerance.
+const AIR = 1;
+const E_REF = 2.0;
+const GOLD: DrudeLayer = { epsInf: 9.453, wpEv: 9.044, gammaEv: 0.0721 };
+const SILVER: DrudeLayer = { epsInf: 4.008, wpEv: 9.171, gammaEv: 0.0214 };
+const COPPER: DrudeLayer = { epsInf: 8.017, wpEv: 8.884, gammaEv: 0.1047 };
+
+const REFERENCE = [
+  {
+    name: 'Au', layer: GOLD, eps: { re: -10.9689, im: 0.7362 },
+    lambdaSppNm: 591.13,
+    exact: { lPropNm: 14040, zetaDNm: 312.15, zetaMNm: 28.39 },
+    smallLoss: { lPropNm: 13970, zetaDNm: 311.52, zetaMNm: 28.40 },
+  },
+  {
+    name: 'Ag', layer: SILVER, eps: { re: -17.0164, im: 0.2250 },
+    lambdaSppNm: 601.43,
+    exact: { lPropNm: 115990, zetaDNm: 394.89, zetaMNm: 23.20 },
+    smallLoss: { lPropNm: 115970, zetaDNm: 394.86, zetaMNm: 23.20 },
+  },
+  {
+    name: 'Cu', layer: COPPER, eps: { re: -11.6604, im: 1.0301 },
+    lambdaSppNm: 592.97,
+    exact: { lPropNm: 11490, zetaDNm: 323.26, zetaMNm: 27.61 },
+    smallLoss: { lPropNm: 11380, zetaDNm: 322.14, zetaMNm: 27.63 },
+  },
+] as const;
+
+/** Relative agreement to `tol`. */
+function expectRel(actual: number, expected: number, tol = 1e-3): void {
+  expect(Number.isFinite(actual)).toBe(true);
+  expect(Math.abs(actual - expected) / Math.abs(expected)).toBeLessThan(tol);
+}
+
+const LENGTH_KEYS = ['lambdaSppNm', 'lPropNm', 'zetaDNm', 'zetaMNm'] as const;
+
+describe('damped Drude permittivity (physical units)', () => {
+  it('uses the same hbar*c as the rest of the suite', () => {
+    expect(LIB_HBARC_EV_NM).toBe(HBARC_EV_NM);
+    expect(vacuumWavenumberPerNm(HBARC_EV_NM)).toBeCloseTo(1, 14);
+    expect(vacuumWavenumberPerNm(0)).toBeNaN();
+    expect(vacuumWavenumberPerNm(-1)).toBeNaN();
+  });
+
+  it('reproduces the reference permittivities of Au, Ag and Cu at 2 eV', () => {
+    for (const { layer, eps } of REFERENCE) {
+      const value = epsilonDrude(layer, E_REF);
+      expect(value.re).toBeCloseTo(eps.re, 3);
+      expect(value.im).toBeCloseTo(eps.im, 3);
+    }
+  });
+
+  it('has Im eps > 0 for a lossy metal, as exp(-i omega t) requires', () => {
+    for (const E of [0.5, 2, 4, 8]) expect(epsilonDrude(GOLD, E).im).toBeGreaterThan(0);
+  });
+
+  it('reduces to the lossless form at zero damping', () => {
+    const lossless: DrudeLayer = { ...GOLD, gammaEv: 0 };
+    for (const E of [1, 2, 5]) {
+      const value = epsilonDrude(lossless, E);
+      expect(value.re).toBeCloseTo(epsilonLossless(lossless, E), 12);
+      expect(value.im).toBe(0);
+    }
+  });
+
+  it('returns a real epsInf for a pure dielectric', () => {
+    expect(epsilonDrude({ epsInf: 2.25, wpEv: 0, gammaEv: 0.3 }, 2)).toEqual({ re: 2.25, im: 0 });
+  });
+
+  it('is NaN at a non-positive energy', () => {
+    expect(epsilonDrude(GOLD, 0).re).toBeNaN();
+    expect(epsilonDrude(GOLD, -1).im).toBeNaN();
+  });
+});
+
+describe('single-interface SPP lengths (exact, complex permittivity)', () => {
+  it('reproduces the reference wavelength, propagation length and depths', () => {
+    for (const { layer, lambdaSppNm, exact } of REFERENCE) {
+      const lengths = interfaceLengthsNm(E_REF, AIR, epsilonDrude(layer, E_REF));
+      expectRel(lengths.lambdaSppNm, lambdaSppNm);
+      expectRel(lengths.lPropNm, exact.lPropNm);
+      expectRel(lengths.zetaDNm, exact.zetaDNm);
+      expectRel(lengths.zetaMNm, exact.zetaMNm);
+    }
+  });
+
+  it('is built from a forward-decaying q and evanescent kappas', () => {
+    for (const { layer } of REFERENCE) {
+      const eps2 = epsilonDrude(layer, E_REF);
+      const k0 = vacuumWavenumberPerNm(E_REF);
+      const q = interfaceWavevectorPerNm(E_REF, AIR, eps2);
+      const kappa = interfaceKappaPerNm(E_REF, AIR, eps2);
+      expect(q.im).toBeGreaterThan(0);
+      expect(q.re).toBeGreaterThan(k0); // outside the light cone of the dielectric
+      expect(kappa.dielectric.re).toBeGreaterThan(0);
+      expect(kappa.metal.re).toBeGreaterThan(0);
+    }
+  });
+
+  it('sits on the pole of r_p, kappa1/eps1 + kappa2/eps2 = 0, not on its zero', () => {
+    for (const { layer } of REFERENCE) {
+      const eps2 = epsilonDrude(layer, E_REF);
+      const { dielectric: k1, metal: k2 } = interfaceKappaPerNm(E_REF, AIR, eps2);
+      // kappa2 / eps2, written out by hand.
+      const norm = eps2.re * eps2.re + eps2.im * eps2.im;
+      const re = (k2.re * eps2.re + k2.im * eps2.im) / norm;
+      const im = (k2.im * eps2.re - k2.re * eps2.im) / norm;
+      const scale = Math.hypot(k1.re, k1.im) / AIR;
+      expect(Math.abs(k1.re / AIR + re) / scale).toBeLessThan(1e-12);
+      expect(Math.abs(k1.im / AIR + im) / scale).toBeLessThan(1e-12);
+    }
+  });
+
+  it('quotes an intensity length along the interface and amplitude depths across it', () => {
+    // The factor-2 asymmetry, pinned so that nobody "fixes" it silently.
+    const eps2 = epsilonDrude(SILVER, E_REF);
+    const q = interfaceWavevectorPerNm(E_REF, AIR, eps2);
+    const kappa = interfaceKappaPerNm(E_REF, AIR, eps2);
+    const lengths = interfaceLengthsNm(E_REF, AIR, eps2);
+    expect(lengths.lPropNm * 2 * q.im).toBeCloseTo(1, 12);
+    expect(lengths.zetaDNm * kappa.dielectric.re).toBeCloseTo(1, 12);
+    expect(lengths.zetaMNm * kappa.metal.re).toBeCloseTo(1, 12);
+  });
+});
+
+describe('single-interface SPP lengths (small-loss closed forms)', () => {
+  it('reproduces the reference small-loss values', () => {
+    for (const { layer, smallLoss } of REFERENCE) {
+      const lengths = interfaceLengthsSmallLossNm(E_REF, AIR, epsilonDrude(layer, E_REF));
+      expectRel(lengths.lPropNm, smallLoss.lPropNm);
+      expectRel(lengths.zetaDNm, smallLoss.zetaDNm);
+      expectRel(lengths.zetaMNm, smallLoss.zetaMNm);
+    }
+  });
+
+  it('has zeta_d / zeta_m = |Re eps2| / eps1', () => {
+    for (const eps1 of [1, 1.77, 2.25]) {
+      for (const { layer } of REFERENCE) {
+        const eps2 = epsilonDrude(layer, E_REF);
+        const lengths = interfaceLengthsSmallLossNm(E_REF, eps1, eps2);
+        expect(lengths.zetaDNm / lengths.zetaMNm).toBeCloseTo(Math.abs(eps2.re) / eps1, 10);
+      }
+    }
+  });
+
+  it('agrees with the exact values to about 1% for Ag at 2 eV', () => {
+    const eps2 = epsilonDrude(SILVER, E_REF);
+    const exact = interfaceLengthsNm(E_REF, AIR, eps2);
+    const approx = interfaceLengthsSmallLossNm(E_REF, AIR, eps2);
+    for (const key of LENGTH_KEYS) expectRel(approx[key], exact[key], 1e-2);
+  });
+
+  it('fails near the surface-plasmon resonance, where Re eps2 -> -eps1', () => {
+    // Ag against air: Re eps2 = -1 at about 4.098 eV. At 4.09 eV, Re eps2 + 1 is
+    // -0.020 and Im eps2 is 0.026, so the loss is no longer a small correction.
+    // The closed forms send every length to zero there; the exact ones do not.
+    const E = 4.09;
+    const eps2 = epsilonDrude(SILVER, E);
+    expect(sppBoundModeExists(AIR, eps2)).toBe(true);
+    expect(Math.abs(eps2.re + AIR)).toBeLessThan(eps2.im);
+    const exact = interfaceLengthsNm(E, AIR, eps2);
+    const approx = interfaceLengthsSmallLossNm(E, AIR, eps2);
+    for (const key of LENGTH_KEYS) {
+      expect(Number.isFinite(exact[key])).toBe(true);
+      expect(Number.isFinite(approx[key])).toBe(true);
+      expect(Math.abs(approx[key] - exact[key]) / exact[key]).toBeGreaterThan(0.1);
+      expect(approx[key]).toBeLessThan(exact[key]);
+    }
+  });
+});
+
+describe('single-interface SPP guards', () => {
+  const expectAllNaN = (E: number, eps1: number, eps2: { re: number; im: number }) => {
+    const exact = interfaceLengthsNm(E, eps1, eps2);
+    const approx = interfaceLengthsSmallLossNm(E, eps1, eps2);
+    for (const key of LENGTH_KEYS) {
+      expect(exact[key]).toBeNaN();
+      expect(approx[key]).toBeNaN();
+    }
+    const q = interfaceWavevectorPerNm(E, eps1, eps2);
+    const kappa = interfaceKappaPerNm(E, eps1, eps2);
+    for (const z of [q, kappa.dielectric, kappa.metal]) {
+      expect(z.re).toBeNaN();
+      expect(z.im).toBeNaN();
+    }
+  };
+
+  it('returns NaN for every quantity where Re eps2 > -eps1', () => {
+    // A dielectric, a weakly negative metal, and a lossy one above resonance.
+    // Unguarded, the squared dispersion relation returns finite numbers for all
+    // of these: they are the Brewster zero of r_p, not a surface mode.
+    expectAllNaN(2, 1, { re: 2.25, im: 0 });
+    expectAllNaN(2, 1, { re: -0.5, im: 0.1 });
+    expectAllNaN(2, 2.25, { re: -2, im: 0.3 });
+    expectAllNaN(4.5, AIR, epsilonDrude(SILVER, 4.5));
+  });
+
+  it('returns NaN on the boundary and just inside the forbidden side of it', () => {
+    for (const eps1 of [1, 2.25]) {
+      expectAllNaN(2, eps1, { re: -eps1, im: 0.05 });
+      expectAllNaN(2, eps1, { re: -eps1 + 1e-9, im: 0.05 });
+      expectAllNaN(2, eps1, { re: -eps1, im: 0 });
+      // ...and a finite answer just on the bound side.
+      const bound = interfaceLengthsNm(2, eps1, { re: -eps1 - 1e-6, im: 0.05 });
+      for (const key of LENGTH_KEYS) {
+        expect(Number.isFinite(bound[key])).toBe(true);
+        expect(bound[key]).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('returns NaN for a non-physical energy or dielectric', () => {
+    const eps2 = epsilonDrude(GOLD, E_REF);
+    expectAllNaN(0, AIR, eps2);
+    expectAllNaN(-2, AIR, eps2);
+    expectAllNaN(Number.NaN, AIR, eps2);
+    expectAllNaN(2, 0, eps2);
+    expectAllNaN(2, -1, eps2);
+    expectAllNaN(2, AIR, { re: Number.NaN, im: 0 });
+  });
+
+  it('gives NaN, not Infinity, for the propagation length of a lossless metal', () => {
+    const lossless: DrudeLayer = { ...GOLD, gammaEv: 0 };
+    const eps2 = epsilonDrude(lossless, E_REF);
+    expect(eps2.im).toBe(0);
+    expect(interfaceWavevectorPerNm(E_REF, AIR, eps2).im).toBe(0);
+    expect(interfaceLengthsNm(E_REF, AIR, eps2).lPropNm).toBeNaN();
+    expect(interfaceLengthsSmallLossNm(E_REF, AIR, eps2).lPropNm).toBeNaN();
+  });
+
+  it('keeps finite, correct penetration depths for a lossless metal', () => {
+    // Confinement is set by Re eps2 and survives zero damping; propagation
+    // length is set by loss alone. Without loss the depths are exactly
+    //   zeta_d = sqrt(|eps2| - eps1) / (eps1 k0),  zeta_m = sqrt(|eps2| - eps1) / (|eps2| k0).
+    const lossless: DrudeLayer = { ...GOLD, gammaEv: 0 };
+    for (const eps1 of [1, 2.25]) {
+      const eps2 = epsilonDrude(lossless, E_REF);
+      const k0 = E_REF / HBARC_EV_NM;
+      const root = Math.sqrt(Math.abs(eps2.re) - eps1);
+      const exact = interfaceLengthsNm(E_REF, eps1, eps2);
+      expectRel(exact.zetaDNm, root / (eps1 * k0), 1e-12);
+      expectRel(exact.zetaMNm, root / (Math.abs(eps2.re) * k0), 1e-12);
+      expectRel(exact.lambdaSppNm, 2 * Math.PI / (k0 * Math.sqrt(eps1 * eps2.re / (eps1 + eps2.re))), 1e-12);
+      const approx = interfaceLengthsSmallLossNm(E_REF, eps1, eps2);
+      expectRel(approx.zetaDNm, exact.zetaDNm, 1e-12);
+      expectRel(approx.zetaMNm, exact.zetaMNm, 1e-12);
+    }
+  });
+
+  it('never returns Infinity', () => {
+    for (const E of [0.2, 1, 2, 3, 4, 4.09, 4.1, 5, 9.171, 12]) {
+      for (const gammaEv of [0, 0.0214, 0.5]) {
+        const eps2 = epsilonDrude({ ...SILVER, gammaEv }, E);
+        const all = [interfaceLengthsNm(E, AIR, eps2), interfaceLengthsSmallLossNm(E, AIR, eps2)];
+        for (const lengths of all) {
+          for (const key of LENGTH_KEYS) expect(Math.abs(lengths[key])).not.toBe(Infinity);
+        }
+      }
+    }
   });
 });
