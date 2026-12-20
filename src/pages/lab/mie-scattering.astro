@@ -364,10 +364,10 @@ const miePresets = [
 
           <div class="param" id="plane-range-group">
             <div class="param-header"><label>&lambda; range (nm)</label></div>
-            <div class="param-range-row">
-              <input type="number" class="param-number param-number--sm" id="lam-min" value="300" step="10" min="100">
-              <span class="param-limit-dash">&mdash;</span>
-              <input type="number" class="param-number param-number--sm" id="lam-max" value="900" step="10" min="100">
+            <div class="param-triple-row">
+              <label><span>Min</span><input type="number" class="param-number param-number--sm" id="lam-min" value="300" step="10" min="100"></label>
+              <label><span>Max</span><input type="number" class="param-number param-number--sm" id="lam-max" value="900" step="10" min="100"></label>
+              <label><span>Numb.</span><input type="number" class="param-number param-number--sm" id="lam-points" value="90" step="10" min="50" max="4000" title="Number of wavelengths the spectrum is computed at (50 to 4000)"></label>
             </div>
           </div>
 
@@ -426,10 +426,10 @@ const miePresets = [
 
           <div class="param electron-only" id="electron-energy-group" style="display:none">
             <div class="param-header"><label>Energy loss range (eV)</label></div>
-            <div class="param-range-row">
-              <input type="number" class="param-number param-number--sm" id="electron-emin" value="1.5" step="0.1" min="0.1">
-              <span class="param-limit-dash">&mdash;</span>
-              <input type="number" class="param-number param-number--sm" id="electron-emax" value="5.5" step="0.1" min="0.2">
+            <div class="param-triple-row">
+              <label><span>Min</span><input type="number" class="param-number param-number--sm" id="electron-emin" value="1.5" step="0.1" min="0.1"></label>
+              <label><span>Max</span><input type="number" class="param-number param-number--sm" id="electron-emax" value="5.5" step="0.1" min="0.2"></label>
+              <label><span>Numb.</span><input type="number" class="param-number param-number--sm" id="electron-points" value="90" step="10" min="50" max="4000" title="Number of loss energies the electron spectrum is computed at (50 to 4000)"></label>
             </div>
           </div>
 
@@ -503,10 +503,10 @@ const miePresets = [
                 <button class="plot-tab" data-dxunit="abs" role="radio" aria-checked="false">nm</button>
               </div>
             </div>
-            <div class="param-range-row">
-              <input type="number" class="param-number param-number--sm" id="dipole-dmin" value="1.02" step="0.05" min="0">
-              <span class="param-limit-dash">&mdash;</span>
-              <input type="number" class="param-number param-number--sm" id="dipole-dmax" value="9" step="0.1" min="0.01">
+            <div class="param-triple-row">
+              <label><span>Min</span><input type="number" class="param-number param-number--sm" id="dipole-dmin" value="1.02" step="0.05" min="0"></label>
+              <label><span>Max</span><input type="number" class="param-number param-number--sm" id="dipole-dmax" value="9" step="0.1" min="0.01"></label>
+              <label><span>Numb.</span><input type="number" class="param-number param-number--sm" id="dipole-points" value="90" step="10" min="50" max="4000" title="Number of distances the decay-rate curves are computed at (50 to 4000)"></label>
             </div>
           </div>
 
@@ -1184,7 +1184,15 @@ initPermalinks({
   const ELECTRON_DEFAULT_RADIUS_NM = 50;
   const ELECTRON_DEFAULT_IMPACT_NM = 60;
   const ELECTRON_DEFAULT_KINETIC_KEV = 30;
-  const NUM_POINTS = 500;
+  // Samples along the swept axis: what the three "Numb." boxes start at and the range they
+  // are held to. One set of numbers serves the plane-wave spectrum (#lam-points), the
+  // electron loss spectrum (#electron-points) and the dipole distance sweep
+  // (#dipole-points); the bounds repeat the value/min/max on those inputs, so keep them in
+  // step. Below about 50 a narrow resonance falls between samples; the upper end is only
+  // there to keep a multi-shell or electron sweep from stalling the page.
+  const DEFAULT_NUM_POINTS = 90;
+  const MIN_NUM_POINTS = 50;
+  const MAX_NUM_POINTS = 4000;
   const MAX_SHELLS = 5;
 
   function betaToKineticKeV(beta: number): number {
@@ -1901,10 +1909,19 @@ initPermalinks({
   const planeRangeGroup = document.getElementById('plane-range-group')!;
   const lamMinInput = document.getElementById('lam-min') as HTMLInputElement;
   const lamMaxInput = document.getElementById('lam-max') as HTMLInputElement;
+  const lamPointsInput = document.getElementById('lam-points') as HTMLInputElement;
+  // What the box asks for, as something the sweep can take: a whole number inside the
+  // bounds. A blank or garbled field (typed, or from a hand-edited share link) falls back
+  // to the default instead of reaching the solver as NaN.
+  const readPoints = (input: HTMLInputElement): number =>
+    Math.round(clampFinite(parseFloat(input.value), MIN_NUM_POINTS, MAX_NUM_POINTS, DEFAULT_NUM_POINTS));
+  const numPoints = (): number => readPoints(lamPointsInput);
   const electronKeVInput = document.getElementById('electron-kev-num') as HTMLInputElement;
   const electronRadiusMarker = document.getElementById('electron-radius-marker') as HTMLElement;
   const electronEminInput = document.getElementById('electron-emin') as HTMLInputElement;
   const electronEmaxInput = document.getElementById('electron-emax') as HTMLInputElement;
+  const electronPointsInput = document.getElementById('electron-points') as HTMLInputElement;
+  const electronNumPoints = (): number => readPoints(electronPointsInput);
   const coreMaterialSelect = document.getElementById('core-material-select') as HTMLSelectElement;
   const coreEpsGroup = document.getElementById('core-eps-group')!;
   const coreDrudeGroup = document.getElementById('core-drude-group')!;
@@ -2086,6 +2103,8 @@ initPermalinks({
   const dipoleFGroup = document.getElementById('dipole-f-group')!;
   const dipoleDMinInput = document.getElementById('dipole-dmin') as HTMLInputElement;
   const dipoleDMaxInput = document.getElementById('dipole-dmax') as HTMLInputElement;
+  const dipolePointsInput = document.getElementById('dipole-points') as HTMLInputElement;
+  const dipoleNumPoints = (): number => readPoints(dipolePointsInput);
   const dipoleFInput = document.getElementById('dipole-f-num') as HTMLInputElement;
   const dipoleTau0Input = document.getElementById('dipole-tau0-num') as HTMLInputElement;
   const dipoleTau0Group = document.getElementById('dipole-tau0-group')!;
@@ -2114,6 +2133,9 @@ initPermalinks({
   function clearDipolePreset() { if (!applyingDipolePreset) { activeDipolePreset = null; dipoleEpsOverride = null; dipoleCavity = false; } }
   function dipoleParamChanged() { clearDipolePreset(); resetAndUpdate(); }
   [dipoleDMinInput, dipoleDMaxInput, dipoleFInput].forEach(el => el.addEventListener('change', dipoleParamChanged));
+  // the point count is sampling, not physics: it goes straight to the recompute so a loaded
+  // figure preset (and its reference permittivity) survives a change of resolution
+  dipolePointsInput.addEventListener('change', () => { dipolePointsInput.value = String(dipoleNumPoints()); zoomBounds = null; scheduleUpdate(); });
   // τ₀ only rescales the y-axis (no recompute); zoom is reset because the scale changes
   dipoleTau0Input.addEventListener('change', () => { zoomBounds = null; if (excitation === 'dipole') render(); });
   // manual y-axis (rate) range — display only, blank = auto
@@ -2169,9 +2191,13 @@ initPermalinks({
   syncElectronKeVFromBeta();
 
   [electronEminInput, electronEmaxInput].forEach(input => input.addEventListener('change', resetAndUpdate));
+  electronPointsInput.addEventListener('change', () => { electronPointsInput.value = String(electronNumPoints()); resetAndUpdate(); });
 
   lamMinInput.addEventListener('change', resetAndUpdate);
   lamMaxInput.addEventListener('change', resetAndUpdate);
+  // the clamped value goes back into the box first, so the field never shows a count the
+  // plot was not computed with
+  lamPointsInput.addEventListener('change', () => { lamPointsInput.value = String(numPoints()); resetAndUpdate(); });
 
   const qtyTabs = setupTabs('qty-tabs', 'qty', 'csca', () => { zoomBounds = null; updateDecompAvailability(); render(); });
   const decompTabs = setupTabs('decomp-tabs', 'decomp', 'total', () => { zoomBounds = null; render(); });
@@ -3590,24 +3616,30 @@ initPermalinks({
         lMin = HC_EV_NM / eMax;
         lMax = HC_EV_NM / eMin;
       }
-      // the 500-pt Mie spectrum (`data`) drives the plane/electron plots and the Material
+      // the Mie spectrum (`data`) drives the plane/electron plots and the Material
       // view; the dipole decay-rate view never uses it, so skip it there (recomputed when
       // the Material tab is opened, see the view-tabs handler).
       if (excitation !== 'dipole' || viewTabs.value === 'material' || !data) {
+        // nPts belongs in both signatures: it changes the arrays while every physical input
+        // stays the same, so without it a new point count is a cache hit and the box
+        // appears to do nothing.
+        const nPts = numPoints();
         if (geometry === 'coreshell') {
           const layers = buildLayers();
-          const sig = ['cs', nhParam.value, lMin, lMax, ...layers.map(l => l.radiusNm + ':' + dielSig(l.getDielectric))].join(',');
-          data = cachedMie(sig, () => computeMieMultiShell(layers, nhParam.value, lMin, lMax, NUM_POINTS));
+          const sig = ['cs', nhParam.value, lMin, lMax, nPts, ...layers.map(l => l.radiusNm + ':' + dielSig(l.getDielectric))].join(',');
+          data = cachedMie(sig, () => computeMieMultiShell(layers, nhParam.value, lMin, lMax, nPts));
         } else {
-          const sig = ['sp', nhParam.value, lMin, lMax, rParam.value, dielSig(getDielectric)].join(',');
-          data = cachedMie(sig, () => computeMie(getDielectric, rParam.value, nhParam.value, lMin, lMax, NUM_POINTS));
+          const sig = ['sp', nhParam.value, lMin, lMax, nPts, rParam.value, dielSig(getDielectric)].join(',');
+          data = cachedMie(sig, () => computeMie(getDielectric, rParam.value, nhParam.value, lMin, lMax, nPts));
         }
       }
       if (excitation === 'electron') {
         // nhParam belongs in the signature as much as in the call: without it a
-        // host change left this cache hit and the spectrum never recomputed.
+        // host change left this cache hit and the spectrum never recomputed. The
+        // point count is there for the same reason.
+        const ePts = electronNumPoints();
         const sig = [rParam.value, electronBetaParam.value, electronBParam.value, electronLmaxParam.value,
-                     electronQcParam.value, electronNzParam.value, nhParam.value, eMin, eMax,
+                     electronQcParam.value, electronNzParam.value, nhParam.value, eMin, eMax, ePts,
                      dielSig(getDielectric)].join(',');
         if (sig !== electronSig || !electronData) {
           electronData = computeElectronSphereSpectrum(getDielectric, {
@@ -3618,7 +3650,7 @@ initPermalinks({
             qCutNm: electronQcParam.value,
             nz: Math.round(clampFinite(electronNzParam.value, 8, 160, 64)),
             nHost: nhParam.value,
-          }, eMin, eMax, 96);
+          }, eMin, eMax, ePts);
           electronSig = sig;
         }
       }
@@ -3626,7 +3658,7 @@ initPermalinks({
         const eps = currentDipoleEps();
         const sig = [dipoleLambdaParam.value, eps.re, eps.im, rParam.value, nhParam.value, dipoleLmaxParam.value,
                      dipoleRegion, dipoleCavity, dipoleFInput.value, dipoleDMinInput.value, dipoleDMaxInput.value,
-                     dipoleDistUnit, dipoleDistRef].join(',');
+                     dipoleDistUnit, dipoleDistRef, dipoleNumPoints()].join(',');
         if (sig !== dipoleSig || !dipoleData) { dipoleData = computeDipoleCurves(); dipoleSig = sig; }
       }
     } catch (e) {
@@ -3641,7 +3673,7 @@ initPermalinks({
     const eps = currentDipoleEps();
     const R = rParam.value;
     const lmax = Math.round(clampFinite(dipoleLmaxParam.value, 1, 60, 20));
-    const N = 260;
+    const N = dipoleNumPoints();
     const eMin = parseFloat(dipoleDMinInput.value), eMax = parseFloat(dipoleDMaxInput.value);
     // interpret the entries (their unit d/a|nm and reference centre|surface) as d_c/a
     let dMin = Number.isFinite(eMin) ? dipoleEntryToDaC(eMin, R || 1) : (dipoleRegion === 'outside' ? 1.02 : 0);
@@ -5168,6 +5200,7 @@ initPermalinks({
     p.set('nh', nhParam.value.toString());
     p.set('lmin', lamMinInput.value);
     p.set('lmax', lamMaxInput.value);
+    p.set('pts', String(numPoints()));
     p.set('view', viewTabs.value);
     p.set('qty', qtyTabs.value);
     p.set('decomp', decompTabs.value);
@@ -5185,6 +5218,7 @@ initPermalinks({
     p.set('ebeta', electronBetaParam.value.toString());
     p.set('emin', electronEminInput.value);
     p.set('emax', electronEmaxInput.value);
+    p.set('epts', String(electronNumPoints()));
     p.set('elmax', electronLmaxParam.value.toString());
     p.set('eqc', electronQcParam.value.toString());
     p.set('enz', electronNzParam.value.toString());
@@ -5204,6 +5238,7 @@ initPermalinks({
       p.set('dxu', dipoleXUnitTabs.value); p.set('dyu', dipoleYUnitTabs.value); p.set('dch', dipoleChannelTabs.value);
       p.set('dlam', dipoleLambdaParam.value.toString()); p.set('dlmax', dipoleLmaxParam.value.toString());
       p.set('ddmin', dipoleDMinInput.value); p.set('ddmax', dipoleDMaxInput.value);
+      p.set('dpts', String(dipoleNumPoints()));
       if (dipoleYMinInput.value) p.set('dymin', dipoleYMinInput.value);
       if (dipoleYMaxInput.value) p.set('dymax', dipoleYMaxInput.value);
       p.set('df', dipoleFInput.value); p.set('dtau', dipoleTau0Input.value);
@@ -5341,6 +5376,7 @@ initPermalinks({
     if (p.has('nh')) nhParam.setValue(parseFloat(p.get('nh')!));
     if (p.has('lmin')) { lamMinInput.value = p.get('lmin')!; lamMinInput.dispatchEvent(new Event('change')); }
     if (p.has('lmax')) { lamMaxInput.value = p.get('lmax')!; lamMaxInput.dispatchEvent(new Event('change')); }
+    if (p.has('pts')) { lamPointsInput.value = p.get('pts')!; lamPointsInput.dispatchEvent(new Event('change')); }
     if (p.has('al')) angularLambdaInput.value = p.get('al')!;
     if (p.has('tl')) {
       const v = parseFloat(p.get('tl')!);
@@ -5362,6 +5398,9 @@ initPermalinks({
     if (p.has('ebeta')) electronBetaParam.setValue(parseFloat(p.get('ebeta')!));
     if (p.has('emin')) electronEminInput.value = p.get('emin')!;
     if (p.has('emax')) electronEmaxInput.value = p.get('emax')!;
+    // set, then written back through the reader, so a hand-edited link cannot leave an
+    // out-of-range count showing in the box
+    if (p.has('epts')) { electronPointsInput.value = p.get('epts')!; electronPointsInput.value = String(electronNumPoints()); }
     if (p.has('elmax')) electronLmaxParam.setValue(parseFloat(p.get('elmax')!));
     if (p.has('eqc')) electronQcParam.setValue(parseFloat(p.get('eqc')!));
     if (p.has('enz')) electronNzParam.setValue(parseFloat(p.get('enz')!));
@@ -5378,6 +5417,7 @@ initPermalinks({
       if (p.has('dlmax')) dipoleLmaxParam.setValue(parseFloat(p.get('dlmax')!));
       if (p.has('ddmin')) dipoleDMinInput.value = p.get('ddmin')!;
       if (p.has('ddmax')) dipoleDMaxInput.value = p.get('ddmax')!;
+      if (p.has('dpts')) { dipolePointsInput.value = p.get('dpts')!; dipolePointsInput.value = String(dipoleNumPoints()); }
       dipoleYMinInput.value = p.get('dymin') ?? ''; dipoleYMaxInput.value = p.get('dymax') ?? '';
       // reference ε override + cavity flag last — the setValue calls above clear them via clearDipolePreset
       if (p.has('depsr') && p.has('depsi')) dipoleEpsOverride = { re: parseFloat(p.get('depsr')!), im: parseFloat(p.get('depsi')!) };

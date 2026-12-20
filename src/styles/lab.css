@@ -395,8 +395,11 @@
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .param { display: flex; flex-direction: column; gap: 0.4rem; }
 .param-dual-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; }
-.param-dual-row .param-number { width: 100%; }
-.param-dual-row label {
+/* three-up sibling of .param-dual-row: Min / Max / Numb. of a swept range on one line.
+   minmax(0, 1fr) lets the cells shrink below the inputs' own width in a narrow sidebar. */
+.param-triple-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; }
+.param-dual-row .param-number, .param-triple-row .param-number { width: 100%; min-width: 0; }
+.param-dual-row label, .param-triple-row label {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
