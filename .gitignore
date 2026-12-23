@@ -35,6 +35,9 @@ scripts/.venv/
 scripts/out/
 **/__pycache__/
 packages/optics/dist/
+packages/mcp/dist/
+packages/mcp/build/
+packages/mcp/evals/out/
 
 # local visual-regression snapshots
 .visual/

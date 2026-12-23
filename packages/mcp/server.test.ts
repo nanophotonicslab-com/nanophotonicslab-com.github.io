@@ -5,19 +5,15 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { contract, mieSphere } from '../api/index';
 import fixture from '../api/mie-sphere.fixture.json';
+import { version } from './package.json';
+import { args, command } from './target';
 
-const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 const client = new Client({ name: 'test', version: '0' });
-beforeAll(() => client.connect(new StdioClientTransport({
-  command: process.execPath,
-  args: [path('../../node_modules/tsx/dist/cli.mjs'), path('./server.ts')],
-  cwd: tmpdir(),
-})));
+beforeAll(() => client.connect(new StdioClientTransport({ command, args, cwd: tmpdir() })));
 afterAll(() => client.close());
 
 const call = (input: Record<string, unknown>) => client.callTool({ name: 'mie_sphere', arguments: input });
@@ -29,6 +25,7 @@ describe('MCP server', () => {
     expect(tools.map((t) => t.name)).toEqual(['mie_sphere']);
     expect(tools[0].annotations?.readOnlyHint).toBe(true);
     expect(tools[0].inputSchema).toMatchObject(contract.components.schemas.MieSphereRequest);
+    expect(client.getServerVersion()).toMatchObject({ name: 'nanophotonics-lab', version });
     expect(client.getInstructions()).toContain('spherical nanoparticle');
     // Claude Code cuts descriptions at 4096 characters: https://code.claude.com/docs/en/mcp
     expect(tools[0].description!.length).toBeLessThanOrEqual(4096);
@@ -37,8 +34,24 @@ describe('MCP server', () => {
   it.each(Object.entries(fixture.cases))('%s: returns what the API returns', async (_name, { input }) => {
     await client.listTools(); // the client then checks each result against outputSchema
     const { structuredContent, content } = await call(input);
-    expect(structuredContent).toEqual(mieSphere(input));
+    const { peaks, ...rest } = structuredContent as { peaks: unknown };
+    expect(rest).toEqual(mieSphere(input));
+    expect(peaks).toBeDefined();
     expect(JSON.parse((content[0] as { text: string }).text)).toEqual(structuredContent);
+  });
+
+  it('gives the largest of several peaks, and says when it is at an edge', async () => {
+    // Two scattering peaks: 522 nm, and a higher one at 643 nm.
+    const silicon = { material: 'si', radius_nm: 80, n_host: 1 };
+    const peak = async (min: number, max: number) => {
+      const { structuredContent } = await call({ ...silicon, wavelength_nm: { min, max, points: 200 } });
+      return (structuredContent as { peaks: Record<string, { wavelength_nm: number; value: number; at_edge: boolean }> }).peaks.csca_nm2;
+    };
+    const whole = await peak(450, 800);
+    expect(whole.at_edge).toBe(false);
+    expect(Math.abs(whole.wavelength_nm - 642.7)).toBeLessThan(1.8); // one grid step
+    expect((await peak(450, 600)).wavelength_nm).toBeLessThan(530);
+    expect((await peak(700, 800)).at_edge).toBe(true);
   });
 
   it('answers a single wavelength in the first row, as the description says', async () => {
