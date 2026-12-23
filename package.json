@@ -30,6 +30,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.9",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@types/three": "^0.185.1",
     "postcss-html": "^1.8.1",
     "stylelint": "^17.14.1",

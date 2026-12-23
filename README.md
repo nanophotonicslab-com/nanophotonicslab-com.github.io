@@ -86,6 +86,7 @@ src/data/         optical constants and material tables
 src/components/   shared UI (ModelInfo, ToolMeta, ParamsDrawer, …)
 packages/optics/  the kernels as a standalone library
 packages/api/     local HTTP API over the single-sphere Mie kernel, with its contract
+packages/mcp/     MCP server that offers packages/api to AI agents
 public/wasm/      the BEM and Electrostatics-FD wheels served to Pyodide
 public/data/      precomputed embeddings for the methods assistant
 scripts/          offline Python: the embeddings pipeline, and the Electrostatics-FD library
