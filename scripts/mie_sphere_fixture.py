@@ -26,6 +26,12 @@ CASES = {
                            wavelength_nm=dict(min=400, max=800, points=51)),
     "eps10_in_air": dict(material="custom", epsilon=10, radius_nm=100, n_host=1,
                          wavelength_nm=dict(min=400, max=1200, points=51)),
+    "silver_in_air": dict(material="ag", radius_nm=30, n_host=1,
+                          wavelength_nm=dict(min=300, max=800, points=51)),
+    "aluminium_in_water": dict(material="al", radius_nm=40, n_host=1.33,
+                               wavelength_nm=dict(min=200, max=700, points=51)),
+    "titania_in_air": dict(material="tio2", radius_nm=100, n_host=1,
+                           wavelength_nm=dict(min=350, max=850, points=51)),
     # Corner of the contract: size parameter x = 78.5 at 100 nm.
     "large_high_index": dict(material="custom", epsilon=50, radius_nm=500, n_host=2.5,
                              wavelength_nm=dict(min=100, max=1000, points=50)),
