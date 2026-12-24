@@ -1,0 +1,38 @@
+{
+  "name": "@nanophotonicslab/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets AI agents compute exact Mie cross-sections of a sphere, with the engine of nanophotonicslab.com.",
+  "type": "module",
+  "bin": {
+    "nanophotonicslab-mcp": "dist/server.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepublishOnly": "node check-package.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "nanophotonics",
+    "mie-scattering",
+    "plasmonics",
+    "optics"
+  ],
+  "author": "Jose Ramon Martinez Saavedra <joseramasa@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nanophotonicslab-com/nanophotonicslab-com.github.io.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://nanophotonicslab.com/lab/mie-scattering/",
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,133 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Nanophotonics Lab API: Mie cross-sections of a sphere",
+    "version": "0.2.0",
+    "description": "The plane-wave, single-sphere calculation of https://nanophotonicslab.com/lab/mie-scattering/, from the same engine. Convention: n + ik with k >= 0 for absorption; epsilon = (n + ik)^2. The host is infinite, lossless and dispersionless. Cross-sections are in nm^2 and wavelengths are vacuum wavelengths."
+  },
+  "paths": {
+    "/v1/mie/sphere": {
+      "post": {
+        "operationId": "mieSphere",
+        "summary": "Csca, Cext, Cabs and Qsca of a homogeneous sphere on a uniform wavelength grid",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MieSphereRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Computed spectrum",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MieSphereResponse"}}}
+          },
+          "400": {
+            "description": "Malformed JSON or input outside the contract. Nothing is silently clamped or corrected.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MieSphereRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["material", "radius_nm", "n_host", "wavelength_nm"],
+        "properties": {
+          "material": {
+            "type": "string",
+            "enum": ["au", "ag", "si", "al", "tio2", "custom"],
+            "description": "One of the site's built-in n,k tables, or 'custom' for a constant real permittivity."
+          },
+          "epsilon": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "Real relative permittivity (dimensionless). Required with 'custom', not allowed otherwise."
+          },
+          "radius_nm": {
+            "type": "number",
+            "minimum": 10,
+            "maximum": 500,
+            "description": "Radius (not diameter), in nm. At most two decimals, like the page."
+          },
+          "n_host": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2.5,
+            "description": "Real refractive index of the host medium, dimensionless. At most two decimals."
+          },
+          "wavelength_nm": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["min", "max", "points"],
+            "description": "Uniform grid in vacuum wavelength, both ends included. min < max.",
+            "properties": {
+              "min": {"type": "number", "minimum": 100, "maximum": 10000},
+              "max": {"type": "number", "minimum": 100, "maximum": 10000},
+              "points": {
+                "type": "integer",
+                "minimum": 50,
+                "maximum": 4000,
+                "description": "Same limits as the page."
+              }
+            }
+          }
+        }
+      },
+      "MieSphereResponse": {
+        "type": "object",
+        "required": ["input", "engine", "units", "warnings", "web_url", "data"],
+        "properties": {
+          "input": {"$ref": "#/components/schemas/MieSphereRequest"},
+          "engine": {
+            "type": "object",
+            "required": ["repository", "tool", "version"],
+            "properties": {
+              "repository": {"type": "string"},
+              "tool": {"type": "string", "description": "Lab tool this calculation belongs to"},
+              "version": {"type": "string", "description": "Version that tool shows on the site"}
+            }
+          },
+          "units": {"type": "object", "additionalProperties": {"type": "string"}},
+          "warnings": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Says when part of the grid falls outside the material table; the end value is held there, as on the page."
+          },
+          "web_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Opens the page with the same input; its CSV button exports the table to compare with."
+          },
+          "data": {"type": "array", "items": {"$ref": "#/components/schemas/Row"}}
+        }
+      },
+      "Row": {
+        "type": "object",
+        "required": ["wavelength_nm", "energy_eV", "n", "k", "csca_nm2", "cext_nm2", "cabs_nm2", "qsca"],
+        "properties": {
+          "wavelength_nm": {"type": "number"},
+          "energy_eV": {"type": "number", "description": "1239.841984 / wavelength_nm"},
+          "n": {"type": "number", "description": "Real index of the material after interpolation"},
+          "k": {"type": "number", "description": "Extinction coefficient after interpolation"},
+          "csca_nm2": {"type": "number", "description": "Scattering cross-section"},
+          "cext_nm2": {"type": "number", "description": "Extinction cross-section"},
+          "cabs_nm2": {"type": "number", "description": "max(0, cext - csca)"},
+          "qsca": {"type": "number", "description": "csca / (pi * radius_nm^2)"}
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["field", "message"],
+            "properties": {"field": {"type": "string"}, "message": {"type": "string"}}
+          }
+        }
+      }
+    }
+  }
+}
