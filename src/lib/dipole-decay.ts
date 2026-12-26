@@ -463,6 +463,95 @@ export function decayRatesConverged(
 }
 
 // ---------------------------------------------------------------------------
+// A-priori cutoff estimate (quasi-static scaling law).
+//
+// For ℓ ≫ k·r' the ℓ-th term of the total-rate sums goes as ℓ² (a/r')^{2ℓ},
+// r' = a + d with d the SURFACE GAP. Replacing the tail of Σ ℓ² x^ℓ,
+// x = e^{−2 ln(1+d/a)}, by its integral, the fraction of the sum above ℓ is
+//
+//     e^{−z} (z²/2 + z + 1) = δ ,      z = 2 ℓ ln(1 + d/a) ,
+//
+// so a relative tail tolerance δ needs  ℓ_max = z_δ / (2 ln(1 + d/a)).
+// (For d ≪ a this is (z_δ/2)(a/d); the exact form is used because the limit
+// over-predicts once the gap is comparable to the radius.)
+//
+// This is an ESTIMATE, for display and for telling a user what to set. It knows
+// nothing of the material or of retardation. The thing that computes is still
+// decayRatesConverged(), which measures the actual tail (tailFraction).
+// ---------------------------------------------------------------------------
+
+/** z_δ: the root of e^{−z}(z²/2 + z + 1) = δ on z ≥ 0 (1% → 8.41, 3% → 6.98,
+ *  5% → 6.30). The left side falls monotonically from 1 to 0, so bisection on
+ *  a bracket is safe. δ ≥ 1 → 0; δ ≤ 0 or NaN → Infinity (no finite cutoff). */
+export function decayTailZ(delta: number): number {
+  if (!(delta > 0)) return Infinity;
+  if (delta >= 1) return 0;
+  const f = (z: number) => Math.exp(-z) * (0.5 * z * z + z + 1) - delta;
+  let lo = 0, hi = 1;
+  while (f(hi) > 0) hi *= 2;   // ends: e^{−z} underflows to 0 by z ≈ 750
+  for (let i = 0; i < 200 && hi - lo > 1e-13 * hi; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (f(mid) > 0) lo = mid; else hi = mid;
+  }
+  return 0.5 * (lo + hi);
+}
+
+/** The law itself, neither rounded nor clamped: z_δ / (2 ln(1 + gap/radius)).
+ *  Infinity where it has no finite answer (gap ≤ 0, radius ≤ 0, δ ≤ 0, NaN). */
+export function requiredLmaxEstimate(radiusNm: number, gapNm: number, delta = 0.01): number {
+  if (!(radiusNm > 0) || !(gapNm > 0)) return Infinity;
+  const v = decayTailZ(delta) / (2 * Math.log1p(gapNm / radiusNm));
+  return Number.isNaN(v) ? Infinity : v;
+}
+
+/**
+ * Multipole cutoff recommended for a dipole OUTSIDE a sphere, from the law
+ * above: ceil(z_δ / (2 ln(1 + gap/radius))), clamped to [1, DECAY_ELL_CAP].
+ *
+ * @param radiusNm sphere radius a (nm)
+ * @param gapNm    emitter-to-SURFACE gap d (nm) — not the distance from the centre
+ * @param delta    relative tail tolerance: fraction of the summed rate still
+ *                 missing above the cutoff (default 1%)
+ *
+ * Never throws and never returns NaN/Infinity. Where the series has no finite
+ * cutoff (gap ≤ 0, radius ≤ 0, δ ≤ 0, non-finite input) it returns
+ * DECAY_ELL_CAP — a return value equal to the cap means "at or beyond the cap".
+ */
+export function requiredLmax(radiusNm: number, gapNm: number, delta = 0.01): number {
+  const raw = requiredLmaxEstimate(radiusNm, gapNm, delta);
+  if (!Number.isFinite(raw)) return DECAY_ELL_CAP;
+  return Math.min(DECAY_ELL_CAP, Math.max(1, Math.ceil(raw)));
+}
+
+/** Ceiling on requiredGapRatio(): an emitter a million radii away. */
+export const GAP_RATIO_CAP = 1e6;
+
+/**
+ * The same law read the other way: the smallest gap/radius ratio d/a at which
+ * a cutoff `lmax` still leaves no more than δ of the summed rate missing,
+ *
+ *     d/a = exp( z_δ / (2 ℓ_max) ) − 1 ,
+ *
+ * with the same z_δ (decayTailZ) as requiredLmax, of which this is the inverse:
+ * requiredLmax(a, a·requiredGapRatio(L, δ), δ) = L.
+ *
+ * @param lmax  multipole cutoff (need not be an integer)
+ * @param delta relative tail tolerance (default 1%)
+ * @returns gap/radius, d being the emitter-to-SURFACE gap, in [0, GAP_RATIO_CAP]
+ *
+ * Never throws and never returns NaN/Infinity. Where no finite gap does it
+ * (lmax ≤ 0 or NaN, δ ≤ 0 or NaN) it returns GAP_RATIO_CAP — a return value
+ * equal to the cap means "at or beyond the cap". lmax = ∞ or δ ≥ 1 → 0.
+ */
+export function requiredGapRatio(lmax: number, delta = 0.01): number {
+  if (!(lmax > 0)) return GAP_RATIO_CAP;
+  const z = decayTailZ(delta);
+  if (!Number.isFinite(z)) return GAP_RATIO_CAP;
+  const v = Math.expm1(z / (2 * lmax));
+  return Number.isNaN(v) ? GAP_RATIO_CAP : Math.min(GAP_RATIO_CAP, Math.max(0, v));
+}
+
+// ---------------------------------------------------------------------------
 // Convenience: silver Drude sphere as used for thesis Figs. 2.7 / 2.8.
 // ε₁(ω) = ε_b − ω_p²/[ω(ω + iγ_D)] with the Table 1.1 silver parameters.
 // ---------------------------------------------------------------------------

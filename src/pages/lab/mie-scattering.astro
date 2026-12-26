@@ -633,7 +633,6 @@ const miePresets = [
                 </div>
               </div>
               <span class="dipole-orient-key">solid = radial &nbsp;·&nbsp; dashed = tangential</span>
-              <span class="dipole-conv" id="dipole-conv" role="status"></span>
             </div>
             <div class="material-controls" id="material-controls" style="display:none">
               <span class="toolbar-label">Display</span>
@@ -726,6 +725,22 @@ const miePresets = [
               Share
             </button>
           </div>
+          </div>
+
+          <!-- Dipole excitation, emitter outside the sphere: a-priori multipole cutoff
+               from the quasi-static law (requiredLmax in dipole-decay.ts). -->
+          <div class="output-card card" id="dipole-lmax-card" style="display:none">
+              <h4>Convergence parameters</h4>
+              <!-- row 1: this gap -> the cutoff it needs -->
+              <div class="stat"><button class="stat-info" type="button" aria-label="Given gap info">i<span class="stat-tooltip" role="tooltip">Row 1 asks: for this gap, how many multipoles are needed? Enter the emitter-to-surface gap d divided by the sphere radius a. This d is measured from the SURFACE, not from the centre: an emitter at 2a from the centre has gap / radius = 1.</span></button><label class="stat-label" for="dipole-gap-ratio">Given gap <span class="lc">d</span> / radius <span class="lc">a</span></label><input type="number" class="param-number param-number--sm" id="dipole-gap-ratio" value="1" step="0.01" min="0.001"><span class="stat-unit" id="dipole-gap-nm">&mdash;</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Cutoff needed for 1% info">i<span class="stat-tooltip" role="tooltip">Multipole cutoff needed at the gap on the left for a 1% tolerance: with the sum stopped there, about 1% of the summed decay rate is still missing above the cutoff. A quasi-static estimate for an emitter outside the sphere.</span></button><span class="stat-label"><span class="lc">&ell;</span><sub>max</sub> needed &middot; 1%</span><span class="stat-value" id="dipole-lmax-1">&mdash;</span><span class="stat-unit">multipoles</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Cutoff needed for 3% info">i<span class="stat-tooltip" role="tooltip">Multipole cutoff needed at the gap on the left for a 3% tolerance: with the sum stopped there, about 3% of the summed decay rate is still missing above the cutoff. A quasi-static estimate for an emitter outside the sphere.</span></button><span class="stat-label"><span class="lc">&ell;</span><sub>max</sub> needed &middot; 3%</span><span class="stat-value" id="dipole-lmax-3">&mdash;</span><span class="stat-unit">multipoles</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Cutoff needed for 5% info">i<span class="stat-tooltip" role="tooltip">Multipole cutoff needed at the gap on the left for a 5% tolerance: with the sum stopped there, about 5% of the summed decay rate is still missing above the cutoff. A quasi-static estimate for an emitter outside the sphere.</span></button><span class="stat-label"><span class="lc">&ell;</span><sub>max</sub> needed &middot; 5%</span><span class="stat-value" id="dipole-lmax-5">&mdash;</span><span class="stat-unit">multipoles</span></div>
+              <!-- row 2: this cutoff -> how close the emitter may sit -->
+              <div class="stat"><button class="stat-info" type="button" aria-label="Given cutoff info">i<span class="stat-tooltip" role="tooltip">Row 2 asks the reverse: with this multipole cutoff, how close to the surface can the emitter sit? It starts at, and follows, the cutoff the curves are computed with (Numerics); type another value to explore.</span></button><label class="stat-label" for="dipole-lmax-probe">Given <span class="lc">&ell;</span><sub>max</sub></label><input type="number" class="param-number param-number--sm" id="dipole-lmax-probe" value="20" step="1" min="1"><span class="stat-unit" id="dipole-lmax-probe-src">&mdash;</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Closest gap for 1% info">i<span class="stat-tooltip" role="tooltip">Smallest surface gap, in units of the radius, at which the cutoff on the left still leaves no more than about 1% of the summed decay rate missing. Closer to the surface than this, that cutoff is not enough.</span></button><span class="stat-label">Min. gap <span class="lc">d/a</span> &middot; 1%</span><span class="stat-value" id="dipole-gap-1">&mdash;</span><span class="stat-unit" id="dipole-gap-1-nm">&mdash;</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Closest gap for 3% info">i<span class="stat-tooltip" role="tooltip">Smallest surface gap, in units of the radius, at which the cutoff on the left still leaves no more than about 3% of the summed decay rate missing. Closer to the surface than this, that cutoff is not enough.</span></button><span class="stat-label">Min. gap <span class="lc">d/a</span> &middot; 3%</span><span class="stat-value" id="dipole-gap-3">&mdash;</span><span class="stat-unit" id="dipole-gap-3-nm">&mdash;</span></div>
+              <div class="stat"><button class="stat-info" type="button" aria-label="Closest gap for 5% info">i<span class="stat-tooltip" role="tooltip">Smallest surface gap, in units of the radius, at which the cutoff on the left still leaves no more than about 5% of the summed decay rate missing. Closer to the surface than this, that cutoff is not enough.</span></button><span class="stat-label">Min. gap <span class="lc">d/a</span> &middot; 5%</span><span class="stat-value" id="dipole-gap-5">&mdash;</span><span class="stat-unit" id="dipole-gap-5-nm">&mdash;</span></div>
           </div>
 
           <div class="notes-card card" id="notes-card">
@@ -902,8 +917,38 @@ initPermalinks({
     flex-wrap: wrap;
   }
   .dipole-orient-key { font-size: 0.68rem; color: var(--text-muted); font-weight: 600; }
-  .dipole-conv { flex-basis: 100%; font-size: 0.68rem; color: var(--text-muted); }
-  .dipole-conv[data-level='warn'] { color: var(--warning); font-weight: 600; }
+  /* the gap/radius input and the three cutoffs share one row; narrower screens fold to 2, then 1 */
+  /* overflow: the card is shorter than a tooltip, which .card would otherwise clip */
+  #dipole-lmax-card { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; padding: 0.6rem; overflow: visible; }
+  /* Every other card clips this rim with overflow:hidden, so its ends follow the
+     corner curve. This card cannot clip (the tooltips have to escape), so the rim
+     carries the corner radius itself and still runs the full width. */
+  #dipole-lmax-card::before { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  /* compact boxes: the info button shares the title line, pushed to the right corner.
+     Scoped to this card — .stat and friends are shared with the other labs. */
+  #dipole-lmax-card .stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label info" "value value" "unit unit";
+    align-items: center;
+    gap: 0.1rem 0.4rem;
+    padding: 0.35rem 0.5rem;
+  }
+  #dipole-lmax-card .stat-label { grid-area: label; }
+  #dipole-lmax-card .stat-info { grid-area: info; justify-self: end; }
+  #dipole-lmax-card .stat-value, #dipole-lmax-card .stat > input { grid-area: value; justify-self: start; }
+  #dipole-lmax-card .stat-unit { grid-area: unit; }
+  /* the shared tooltip is pinned to the viewport corner (under the sticky header);
+     here it hangs below its button, right edges aligned so it cannot leave the card */
+  #dipole-lmax-card .stat-tooltip { position: absolute; top: calc(100% + 0.35rem); right: 0; left: auto; }
+  /* the title spans the grid; it must not take a cell of its own */
+  #dipole-lmax-card > h4 { grid-column: 1 / -1; margin: 0 0 0.1rem; font-size: 0.875rem; }
+  /* first column of the four: a right-aligned tooltip would stick out of the card's left edge.
+     nth-of-type, not nth-child: the h4 above is child 1 and would shift the count by one. */
+  @media (min-width: 721px) { #dipole-lmax-card .stat:nth-of-type(4n + 1) .stat-tooltip { right: auto; left: 0; } }
+  #dipole-lmax-card .lc { text-transform: none; }
+  @media (max-width: 720px) { #dipole-lmax-card { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 460px) { #dipole-lmax-card { grid-template-columns: minmax(0, 1fr); } }
   .dipole-ev-echo { margin-top: 0.35rem; font-size: 0.72rem; color: var(--text-muted); }
   .dipole-ref { font-size: 0.72rem; line-height: 1.4; color: var(--text-soft); background: var(--bg-soft); border: 1px solid var(--bg-muted); border-radius: var(--radius-sm); padding: 0.4rem 0.55rem; }
   .dipole-ref b { color: var(--text); font-weight: 700; }
@@ -1027,7 +1072,7 @@ initPermalinks({
     type MieSpectrum as MieResult, type SphereCoeffs as MieCoeffs, type ShellLayer,
     type AngularPattern, type NearFieldResult,
   } from '../../lib/mie';
-  import { decayRatesAt, decayRatesConverged, decayConverged } from '../../lib/dipole-decay';
+  import { decayRatesAt, decayRatesConverged, decayConverged, requiredLmax, requiredGapRatio, DECAY_ELL_CAP, GAP_RATIO_CAP } from '../../lib/dipole-decay';
   import { insideDecay } from '../../lib/dipole-inside';
   import { spectrumToHex } from '../../lib/colorimetry';
   import { chartTheme, onThemeChange } from '../../lib/chart-theme';
@@ -1953,6 +1998,18 @@ initPermalinks({
   const materialImportCancel = document.getElementById('material-import-cancel')!;
   const materialImportClose = document.getElementById('material-import-close')!;
   const notesBody = document.getElementById('notes-body')!;
+  const dipoleLmaxCard = document.getElementById('dipole-lmax-card')!;
+  const dipoleGapRatioInput = document.getElementById('dipole-gap-ratio') as HTMLInputElement;
+  const dipoleGapNmEl = document.getElementById('dipole-gap-nm')!;
+  const dipoleLmaxProbeInput = document.getElementById('dipole-lmax-probe') as HTMLInputElement;
+  const dipoleLmaxProbeSrc = document.getElementById('dipole-lmax-probe-src')!;
+  // [tolerance δ, ℓmax readout (row 1), gap readout (row 2), its nm echo]
+  const dipoleLmaxReadouts: [number, HTMLElement, HTMLElement, HTMLElement][] = [1, 3, 5].map(pct => [
+    pct / 100,
+    document.getElementById(`dipole-lmax-${pct}`)!,
+    document.getElementById(`dipole-gap-${pct}`)!,
+    document.getElementById(`dipole-gap-${pct}-nm`)!,
+  ]);
 
   let data: MieResult, electronData: ElectronSpectrum | null = null, chartXforms: ChartXforms | null = null;
   let currentXArr: Float64Array = new Float64Array(0);
@@ -2703,6 +2760,7 @@ initPermalinks({
         <ul>
           <li><strong>Dipole decay rates</strong> &gamma;/&gamma;<sub>0</sub> for a point electric dipole near a sphere [6]. <strong>Radial</strong> (solid) and <strong>tangential</strong> (dashed) orientations; Total, Radiative, Non-radiative channels.</li>
           <li>Near the surface the <em>totals</em> diverge (a truncated near-field sum) &mdash; use <strong>Log&nbsp;Y</strong> to see them. The radiative curves are &ell;-converged.</li>
+          <li><strong>How many multipoles.</strong> Close to the surface the &ell;-th term of the sum goes as &ell;<sup>2</sup>&thinsp;(a/r&prime;)<sup>2&ell;</sup>, with r&prime;&nbsp;=&nbsp;a&nbsp;+&nbsp;d and d the gap to the <em>surface</em>. The fraction &delta; of the summed rate left above a cutoff &ell;<sub>max</sub> then obeys <b>e<sup>&minus;z</sup>&thinsp;(z<sup>2</sup>/2&nbsp;+&nbsp;z&nbsp;+&nbsp;1)&nbsp;=&nbsp;&delta;</b> with z&nbsp;=&nbsp;2&thinsp;&ell;<sub>max</sub>&thinsp;ln(1&nbsp;+&nbsp;d/a), so <b>&ell;<sub>max</sub>&nbsp;=&nbsp;z<sub>&delta;</sub>&thinsp;/&thinsp;[2&thinsp;ln(1&nbsp;+&nbsp;d/a)]</b>, about (z<sub>&delta;</sub>/2)(a/d) for a small gap: z<sub>&delta;</sub>&nbsp;=&nbsp;8.41, 6.98, 6.30 for &delta;&nbsp;=&nbsp;1&thinsp;%, 3&thinsp;%, 5&thinsp;%. The cutoff grows as the emitter approaches the surface: 7 multipoles at d&nbsp;=&nbsp;a, 45 at d&nbsp;=&nbsp;a/10, 423 at d&nbsp;=&nbsp;a/100 (1&thinsp;%). Read the other way, a cutoff &ell;<sub>max</sub> is good down to <b>d/a&nbsp;=&nbsp;exp(z<sub>&delta;</sub>/2&ell;<sub>max</sub>)&nbsp;&minus;&nbsp;1</b>: the default &ell;<sub>max</sub>&nbsp;=&nbsp;20 holds 1&thinsp;% only for gaps beyond d&nbsp;&asymp;&nbsp;0.23&thinsp;a, about a quarter of the radius. The boxes under the chart evaluate this estimate both ways; set &ell;<sub>max</sub> itself under Numerics.</li>
         </ul>
         <div class="dipole-fig-label">Reproduce reference figures from Ref. [6]</div>
         <div class="dipole-fig-grid">
@@ -2798,6 +2856,7 @@ initPermalinks({
     thermalResultHeader.style.display = !restrict && viewTabs.value === 'thermal' ? '' : 'none';
     thermalResultFooter.style.display = !restrict && viewTabs.value === 'thermal' ? '' : 'none';
     if (dipoleMode) updateDipoleControlVis();
+    updateDipoleLmaxCard();
     updateTheoryNote();
     updateNotes();
   }
@@ -3687,8 +3746,9 @@ initPermalinks({
     const eps = currentDipoleEps();
     const R = rParam.value;
     // Outside, the sums need ℓ ~ R/gap (hundreds to thousands close to the surface),
-    // so the cutoff may go far past 60; the status line under the toolbar reports
-    // whether the chosen ℓmax was enough. The inside series keeps its old limit.
+    // so the cutoff may go far past 60; whether the chosen ℓmax was enough is
+    // recorded in `conv` and written into the CSV header. The inside series keeps
+    // its old limit.
     const lmaxAsked = Math.round(clampFinite(dipoleLmaxParam.value, 1, Infinity, 20));
     const lmax = Math.min(lmaxAsked, dipoleRegion === 'outside' ? DIPOLE_LMAX_OUTSIDE : DIPOLE_LMAX_INSIDE);
     const N = dipoleNumPoints();
@@ -3746,35 +3806,40 @@ initPermalinks({
     return c;
   }
 
-  // Convergence status of the dipole sweep, under the toolbar. Never silent: an
-  // ℓmax that is too small for the distances on screen is said so, with the
-  // order that would be enough.
-  function updateDipoleConvNote(): void {
-    const dipoleConvEl = document.getElementById('dipole-conv')!;
-    const cv = dipoleData?.conv;
-    let text = '', warn = false;
-    if (cv && dipoleRegion === 'inside') {
-      if (cv.asked > cv.lmax) { warn = true; text = `Inside the sphere \u2113max is limited to ${cv.lmax} (asked for ${cv.asked}).`; }
-    } else if (cv) {
-      const capped = cv.asked > cv.lmax ? ` (asked for ${cv.asked}; this panel stops at ${cv.lmax})` : '';
-      if (cv.n === 0) text = `Multipole sum converged at all ${cv.total} distances with \u2113max = ${cv.lmax}${capped}.`;
-      else {
-        warn = true;
-        const R = rParam.value || 1;
-        const a = dipoleDaCToEntry(cv.daLo, R), b = dipoleDaCToEntry(cv.daHi, R);
-        const f = (v: number) => String(+v.toPrecision(4));
-        const span = cv.n === 1 || a === b ? f(a) : `${f(Math.min(a, b))}\u2013${f(Math.max(a, b))}`;
-        const miss = cv.tail >= 0.995 ? 'most' : `up to ${(100 * cv.tail).toPrecision(2)}%`;
-        const need = cv.need > DIPOLE_LMAX_OUTSIDE ? `They need \u2113max \u2248 ${cv.need}, beyond this panel\u2019s limit of ${DIPOLE_LMAX_OUTSIDE}.`
-          : cv.need > 0 ? `\u2113max \u2248 ${cv.need} converges them: raise it under Numerics (widen the slider range).`
-          : 'They are too close to the surface for the series to converge.';
-        text = `\u2113max = ${cv.lmax}${capped} is NOT converged at ${cv.n} of ${cv.total} distances `
-          + `(d = ${span} ${dipoleDistUnit === 'abs' ? 'nm' : 'a'} from the ${dipoleDistRef}): ${miss} of a rate is missing there. ${need}`;
-      }
+  // Cutoff card under the chart: the quasi-static law ℓmax = z_δ / (2 ln(1 + d/a)),
+  // d = emitter-to-SURFACE gap, read both ways at 1 / 3 / 5 %:
+  //   row 1  gap/radius typed in the card  →  ℓmax needed      (requiredLmax)
+  //   row 2  an ℓmax                       →  smallest gap/radius it is good for (requiredGapRatio)
+  // Row 2 starts at the panel's own ℓmax and follows it whenever that changes; a
+  // value typed into the card stays until then. An a-priori estimate for display
+  // only: the curves are summed to the ℓmax under Numerics, and how well that
+  // converged is measured by the kernel (conv → CSV header). The law is derived
+  // for an emitter outside the sphere, so the card is hidden for the inside region.
+  let dipoleLmaxProbeSynced = NaN;   // panel ℓmax last copied into row 2
+  function updateDipoleLmaxCard(): void {
+    const show = excitation === 'dipole' && viewTabs.value === 'spectrum' && dipoleRegion === 'outside';
+    dipoleLmaxCard.style.display = show ? '' : 'none';
+    if (!show) return;
+    const panelLmax = Math.round(clampFinite(dipoleLmaxParam.value, 1, Infinity, 20));
+    if (panelLmax !== dipoleLmaxProbeSynced) { dipoleLmaxProbeSynced = panelLmax; dipoleLmaxProbeInput.value = String(panelLmax); }
+    const f = (v: number) => String(+v.toPrecision(3));
+    const R = rParam.value, hasR = R > 0;
+    const ratio = parseFloat(dipoleGapRatioInput.value), okRatio = hasR && Number.isFinite(ratio) && ratio > 0;
+    const probe = parseFloat(dipoleLmaxProbeInput.value), okProbe = Number.isFinite(probe) && probe > 0;
+    dipoleGapNmEl.textContent = okRatio ? `surface gap d = ${f(ratio * R)} nm` : 'enter a ratio above 0';
+    dipoleLmaxProbeSrc.textContent = !okProbe ? 'enter a cutoff above 0'
+      : probe === panelLmax ? 'the cutoff in use (Numerics)' : `in use: ${panelLmax} (Numerics)`;
+    for (const [delta, lmaxEl, gapEl, gapNmEl] of dipoleLmaxReadouts) {
+      const L = okRatio ? requiredLmax(R, ratio * R, delta) : 0;
+      lmaxEl.textContent = !okRatio ? '\u2014' : L >= DECAY_ELL_CAP ? `\u2265 ${DECAY_ELL_CAP}` : String(L);
+      const g = okProbe ? requiredGapRatio(probe, delta) : 0;
+      const capped = g >= GAP_RATIO_CAP;
+      gapEl.textContent = !okProbe ? '\u2014' : capped ? `\u2265 ${GAP_RATIO_CAP.toExponential(0)}` : f(g);
+      gapNmEl.textContent = okProbe && hasR && !capped ? `surface gap d \u2265 ${f(g * R)} nm` : '\u2014';
     }
-    dipoleConvEl.textContent = text;
-    dipoleConvEl.dataset.level = warn ? 'warn' : 'ok';
   }
+  dipoleGapRatioInput.addEventListener('input', updateDipoleLmaxCard);
+  dipoleLmaxProbeInput.addEventListener('input', updateDipoleLmaxCard);
 
   const PLOT_COLORS = {
     csca: '#6366F1', cext: '#EC4899', cabs: '#F59E0B',
@@ -4053,7 +4118,7 @@ initPermalinks({
     if (viewTabs.value === 'nearfield') { renderNearField(); return; }
     if (viewTabs.value === 'thermal') { renderThermal(); return; }
     if (viewTabs.value === 'material') { renderMaterial(); return; }
-    if (excitation === 'dipole') { updateDipoleConvNote(); renderDipole(); return; }
+    if (excitation === 'dipole') { renderDipole(); return; }
     if (excitation === 'electron') { renderElectron(); return; }
     const { xArr, series, xLabel, yLabel } = getPlotData();
     currentXArr = xArr; currentSeries = series;
@@ -5312,6 +5377,7 @@ initPermalinks({
       p.set('df', dipoleFInput.value); p.set('dtau', dipoleTau0Input.value);
       if (dipoleEpsOverride) { p.set('depsr', dipoleEpsOverride.re.toString()); p.set('depsi', dipoleEpsOverride.im.toString()); }
       if (dipoleCavity) p.set('dcav', '1');
+      if (dipoleGapRatioInput.value && dipoleGapRatioInput.value !== '1') p.set('dgr', dipoleGapRatioInput.value);
     }
     if (geometry === 'coreshell') {
       p.set('cmat', coreMaterialSelect.value);
@@ -5487,6 +5553,7 @@ initPermalinks({
       if (p.has('ddmax')) dipoleDMaxInput.value = p.get('ddmax')!;
       if (p.has('dpts')) { dipolePointsInput.value = p.get('dpts')!; dipolePointsInput.value = String(dipoleNumPoints()); }
       dipoleYMinInput.value = p.get('dymin') ?? ''; dipoleYMaxInput.value = p.get('dymax') ?? '';
+      if (p.has('dgr')) dipoleGapRatioInput.value = p.get('dgr')!;
       // reference ε override + cavity flag last — the setValue calls above clear them via clearDipolePreset
       if (p.has('depsr') && p.has('depsi')) dipoleEpsOverride = { re: parseFloat(p.get('depsr')!), im: parseFloat(p.get('depsi')!) };
       if (p.get('dcav') === '1') dipoleCavity = true;
