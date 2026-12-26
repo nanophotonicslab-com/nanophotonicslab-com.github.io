@@ -541,7 +541,7 @@ const miePresets = [
             <div class="param">
               <div class="param-header">
                 <label>Multipole cutoff &ell;<sub>max</sub></label>
-                <input type="number" class="param-number" id="dipole-lmax-num" value="20" step="1" min="1" max="60">
+                <input type="number" class="param-number" id="dipole-lmax-num" value="20" step="1" min="1" max="5000">
               </div>
               <input type="range" class="param-slider" id="dipole-lmax-slider" aria-label="Multipole cutoff ℓmax" min="1" max="60" step="1" value="20">
               <div class="param-limits">
@@ -633,6 +633,7 @@ const miePresets = [
                 </div>
               </div>
               <span class="dipole-orient-key">solid = radial &nbsp;·&nbsp; dashed = tangential</span>
+              <span class="dipole-conv" id="dipole-conv" role="status"></span>
             </div>
             <div class="material-controls" id="material-controls" style="display:none">
               <span class="toolbar-label">Display</span>
@@ -901,6 +902,8 @@ initPermalinks({
     flex-wrap: wrap;
   }
   .dipole-orient-key { font-size: 0.68rem; color: var(--text-muted); font-weight: 600; }
+  .dipole-conv { flex-basis: 100%; font-size: 0.68rem; color: var(--text-muted); }
+  .dipole-conv[data-level='warn'] { color: var(--warning); font-weight: 600; }
   .dipole-ev-echo { margin-top: 0.35rem; font-size: 0.72rem; color: var(--text-muted); }
   .dipole-ref { font-size: 0.72rem; line-height: 1.4; color: var(--text-soft); background: var(--bg-soft); border: 1px solid var(--bg-muted); border-radius: var(--radius-sm); padding: 0.4rem 0.55rem; }
   .dipole-ref b { color: var(--text); font-weight: 700; }
@@ -1024,7 +1027,7 @@ initPermalinks({
     type MieSpectrum as MieResult, type SphereCoeffs as MieCoeffs, type ShellLayer,
     type AngularPattern, type NearFieldResult,
   } from '../../lib/mie';
-  import { decayRatesAt } from '../../lib/dipole-decay';
+  import { decayRatesAt, decayRatesConverged, decayConverged } from '../../lib/dipole-decay';
   import { insideDecay } from '../../lib/dipole-inside';
   import { spectrumToHex } from '../../lib/colorimetry';
   import { chartTheme, onThemeChange } from '../../lib/chart-theme';
@@ -1962,7 +1965,18 @@ initPermalinks({
   let activeThermalPreset: string | null = null;   // highlighted figure button
   let applyingThermalPreset = false;               // suppress highlight-clearing while a preset loads
   // ── dipole-emitter (decay-rate) mode state ──
-  interface DipoleCurves { dOverA: Float64Array; radTot: Float64Array; radRad: Float64Array; radNr: Float64Array; tanTot: Float64Array; tanRad: Float64Array; tanNr: Float64Array; }
+  /** Multipole convergence of a sweep at the user's ℓmax (outside region; the kernel reports it per point). */
+  interface DipoleConv {
+    lmax: number;      // cutoff the sweep was summed to
+    asked: number;     // cutoff the user asked for (differs only when capped)
+    n: number;         // distances whose sums are not converged
+    total: number;
+    daLo: number; daHi: number;   // d_c/a span of those distances
+    tail: number;      // worst estimated missing fraction of a rate
+    need: number;      // ℓmax that converges all of them (0 = out of reach)
+  }
+  const DIPOLE_LMAX_OUTSIDE = 5000, DIPOLE_LMAX_INSIDE = 60;
+  interface DipoleCurves { dOverA: Float64Array; radTot: Float64Array; radRad: Float64Array; radNr: Float64Array; tanTot: Float64Array; tanRad: Float64Array; tanNr: Float64Array; conv: DipoleConv | null; }
   let dipoleData: DipoleCurves | null = null;
   let dipoleRegion: 'outside' | 'inside' = 'outside';
   let dipoleDistUnit: 'norm' | 'abs' = 'norm';     // unit of the distance-range entries (d/a or nm)
@@ -3672,7 +3686,11 @@ initPermalinks({
     const lambdaNm = dipoleLambdaParam.value;
     const eps = currentDipoleEps();
     const R = rParam.value;
-    const lmax = Math.round(clampFinite(dipoleLmaxParam.value, 1, 60, 20));
+    // Outside, the sums need ℓ ~ R/gap (hundreds to thousands close to the surface),
+    // so the cutoff may go far past 60; the status line under the toolbar reports
+    // whether the chosen ℓmax was enough. The inside series keeps its old limit.
+    const lmaxAsked = Math.round(clampFinite(dipoleLmaxParam.value, 1, Infinity, 20));
+    const lmax = Math.min(lmaxAsked, dipoleRegion === 'outside' ? DIPOLE_LMAX_OUTSIDE : DIPOLE_LMAX_INSIDE);
     const N = dipoleNumPoints();
     const eMin = parseFloat(dipoleDMinInput.value), eMax = parseFloat(dipoleDMaxInput.value);
     // interpret the entries (their unit d/a|nm and reference centre|surface) as d_c/a
@@ -3685,7 +3703,9 @@ initPermalinks({
       dOverA: new Float64Array(N),
       radTot: new Float64Array(N), radRad: new Float64Array(N), radNr: new Float64Array(N),
       tanTot: new Float64Array(N), tanRad: new Float64Array(N), tanNr: new Float64Array(N),
+      conv: null,
     };
+    const conv: DipoleConv = { lmax, asked: lmaxAsked, n: 0, total: N, daLo: Infinity, daHi: -Infinity, tail: 0, need: 0 };
     const fUser = parseFloat(dipoleFInput.value);
     const fOmega = dipoleRegion === 'inside' && Math.abs(eps.im) > 1e-9
       ? (Number.isFinite(fUser) && fUser > 0 ? fUser : 6.88e-8) : undefined;
@@ -3698,6 +3718,11 @@ initPermalinks({
         const r = decayRatesAt(lambdaNm, eps, nhParam.value, R, dNm, lmax);
         c.radTot[i] = r.gammaPar; c.radRad[i] = r.gammaParRad; c.radNr[i] = r.gammaParNr;
         c.tanTot[i] = r.gammaPerp; c.tanRad[i] = r.gammaPerpRad; c.tanNr[i] = r.gammaPerpNr;
+        if (!decayConverged(r)) {
+          conv.n++;
+          conv.daLo = Math.min(conv.daLo, da); conv.daHi = Math.max(conv.daHi, da);
+          conv.tail = Math.max(conv.tail, r.tailFraction);
+        }
       } else {
         // radial = Kim γ_⊥ (perp*), tangential = Kim γ_∥ (par*)
         // cavity (Fig. 2): dipole in a vacuum cavity, `eps` = surrounding dielectric (outer medium)
@@ -3708,7 +3733,47 @@ initPermalinks({
         c.tanTot[i] = r.parTot; c.tanRad[i] = r.parRad; c.tanNr[i] = r.parNr;
       }
     }
+    if (conv.n > 0) {
+      // the ℓmax that would converge them: the two ends of the span bracket the need
+      let need = 0, reachable = true;
+      for (const da of [conv.daLo, conv.daHi]) {
+        const r = decayRatesConverged(lambdaNm, eps, nhParam.value, R, da * R);
+        if (decayConverged(r)) need = Math.max(need, r.ellUsed); else reachable = false;
+      }
+      conv.need = reachable ? need : 0;
+    }
+    c.conv = conv;
     return c;
+  }
+
+  // Convergence status of the dipole sweep, under the toolbar. Never silent: an
+  // ℓmax that is too small for the distances on screen is said so, with the
+  // order that would be enough.
+  function updateDipoleConvNote(): void {
+    const dipoleConvEl = document.getElementById('dipole-conv')!;
+    const cv = dipoleData?.conv;
+    let text = '', warn = false;
+    if (cv && dipoleRegion === 'inside') {
+      if (cv.asked > cv.lmax) { warn = true; text = `Inside the sphere \u2113max is limited to ${cv.lmax} (asked for ${cv.asked}).`; }
+    } else if (cv) {
+      const capped = cv.asked > cv.lmax ? ` (asked for ${cv.asked}; this panel stops at ${cv.lmax})` : '';
+      if (cv.n === 0) text = `Multipole sum converged at all ${cv.total} distances with \u2113max = ${cv.lmax}${capped}.`;
+      else {
+        warn = true;
+        const R = rParam.value || 1;
+        const a = dipoleDaCToEntry(cv.daLo, R), b = dipoleDaCToEntry(cv.daHi, R);
+        const f = (v: number) => String(+v.toPrecision(4));
+        const span = cv.n === 1 || a === b ? f(a) : `${f(Math.min(a, b))}\u2013${f(Math.max(a, b))}`;
+        const miss = cv.tail >= 0.995 ? 'most' : `up to ${(100 * cv.tail).toPrecision(2)}%`;
+        const need = cv.need > DIPOLE_LMAX_OUTSIDE ? `They need \u2113max \u2248 ${cv.need}, beyond this panel\u2019s limit of ${DIPOLE_LMAX_OUTSIDE}.`
+          : cv.need > 0 ? `\u2113max \u2248 ${cv.need} converges them: raise it under Numerics (widen the slider range).`
+          : 'They are too close to the surface for the series to converge.';
+        text = `\u2113max = ${cv.lmax}${capped} is NOT converged at ${cv.n} of ${cv.total} distances `
+          + `(d = ${span} ${dipoleDistUnit === 'abs' ? 'nm' : 'a'} from the ${dipoleDistRef}): ${miss} of a rate is missing there. ${need}`;
+      }
+    }
+    dipoleConvEl.textContent = text;
+    dipoleConvEl.dataset.level = warn ? 'warn' : 'ok';
   }
 
   const PLOT_COLORS = {
@@ -3988,7 +4053,7 @@ initPermalinks({
     if (viewTabs.value === 'nearfield') { renderNearField(); return; }
     if (viewTabs.value === 'thermal') { renderThermal(); return; }
     if (viewTabs.value === 'material') { renderMaterial(); return; }
-    if (excitation === 'dipole') { renderDipole(); return; }
+    if (excitation === 'dipole') { updateDipoleConvNote(); renderDipole(); return; }
     if (excitation === 'electron') { renderElectron(); return; }
     const { xArr, series, xLabel, yLabel } = getPlotData();
     currentXArr = xArr; currentSeries = series;
@@ -5094,7 +5159,10 @@ initPermalinks({
       const d = dipoleData;
       const lines = [
         `# Dipole decay rates near a sphere — ${materialLabelForExport(materialSelect.value, mainEps.eps(), drudeHandle, materialRefEl.textContent || '')}, R=${rParam.value} nm, n_host=${nhParam.value}, lambda=${dipoleLambdaParam.value} nm`,
-        `# region=${dipoleRegion}, eps_sphere=${eps.re.toFixed(4)}${eps.im >= 0 ? '+' : ''}${eps.im.toFixed(4)}i, lmax=${Math.round(dipoleLmaxParam.value)}${dipoleRegion === 'inside' && Math.abs(eps.im) > 1e-9 ? `, f_omega=${dipoleFInput.value}` : ''}`,
+        `# region=${dipoleRegion}, eps_sphere=${eps.re.toFixed(4)}${eps.im >= 0 ? '+' : ''}${eps.im.toFixed(4)}i, lmax=${d.conv ? d.conv.lmax : Math.round(dipoleLmaxParam.value)}${dipoleRegion === 'inside' && Math.abs(eps.im) > 1e-9 ? `, f_omega=${dipoleFInput.value}` : ''}`,
+        ...(d.conv && dipoleRegion === 'outside' ? [d.conv.n > 0
+          ? `# WARNING: multipole sum NOT converged at lmax=${d.conv.lmax} for ${d.conv.n} of ${d.conv.total} distances (d/a ${d.conv.daLo.toFixed(4)}-${d.conv.daHi.toFixed(4)}); up to ${(100 * d.conv.tail).toPrecision(2)}% of a rate missing${d.conv.need > 0 ? `; lmax ~ ${d.conv.need} converges them` : ''}.`
+          : `# multipole sum converged at every distance (lmax=${d.conv.lmax}).`] : []),
         '# gamma normalized to the free-space rate (gamma/gamma_0). d/a = distance from the sphere centre / radius.',
         '# radial = dipole ⟂ surface; tangential = dipole ∥ surface. Reference: Kim, Leung & George, Surf. Sci. 195, 1 (1988).',
         '# Generated by NanophotonicsLab (nanophotonicslab.com)',

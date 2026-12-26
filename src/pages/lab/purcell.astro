@@ -28,7 +28,9 @@ const materialOptions = Object.entries(MATERIALS).map(([id, m]) => ({ id, label:
       <dt>Model</dt>
       <dd>
         Exact multipole decay rates of a point dipole at distance d from a sphere
-        (Kim, Leung &amp; George, Surf. Sci. 195, 1 (1988)), &ell;<sub>max</sub>&nbsp;=&nbsp;20.
+        (Kim, Leung &amp; George, Surf. Sci. 195, 1 (1988)). The multipole sum runs
+        to convergence: the order it needs grows like radius/gap (&ell;&nbsp;&asymp;&nbsp;1400
+        for a 200&nbsp;nm sphere at a 1&nbsp;nm gap) and the order reached is shown under the results.
         Emitter bookkeeping: &tau;&prime;&nbsp;=&nbsp;&tau;&#8320;/(q&#8320;F<sub>tot</sub>&nbsp;+&nbsp;1&nbsp;&minus;&nbsp;q&#8320;),
         q&prime;&nbsp;=&nbsp;q&#8320;F<sub>rad</sub>/(q&#8320;F<sub>tot</sub>&nbsp;+&nbsp;1&nbsp;&minus;&nbsp;q&#8320;).
       </dd>
@@ -152,6 +154,7 @@ const materialOptions = Object.entries(MATERIALS).map(([id, m]) => ({ id, label:
                 <span class="stat-unit">ns</span>
               </div>
             </div>
+            <p class="conv-note" id="conv-note" role="status"></p>
 
             <div class="chart-block">
               <div class="chart-header"><span class="chart-title">Decay enhancement vs gap at &lambda;<sub>em</sub> (log scale)</span></div>
@@ -191,6 +194,8 @@ initPermalinks({
 </Layout>
 
 <style>.chart-wrap canvas { --chart-aspect: 16 / 7; }
+  .conv-note { margin: 0.35rem 0 0; max-width: none; font-size: 0.72rem; color: var(--text-muted); }
+  .conv-note[data-level='warn'] { color: var(--warning); font-weight: 600; }
   @media (max-width: 768px) {
     .widget-layout { grid-template-columns: 1fr; }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -199,7 +204,7 @@ initPermalinks({
 
 <script>
   import { MATERIALS, interpolateNK, nkToEpsilon } from '../../lib/materials';
-  import { purcellAt, modifiedQuantumYield, modifiedLifetime, type DipoleOrientation } from '../../lib/purcell';
+  import { purcellAt, modifiedQuantumYield, modifiedLifetime, type DipoleOrientation, type PurcellFactors } from '../../lib/purcell';
   import { chartTheme, onThemeChange } from '../../lib/chart-theme';
   import { downloadBlob } from '../../lib/download';
 
@@ -221,7 +226,6 @@ initPermalinks({
   const DEFAULTS: Record<string, number> = {
     'r-num': 50, 'nh-num': 1.33, 'lam-num': 637, 'd-num': 10, 'qy-num': 0.7, 'tau-num': 12,
   };
-  const LMAX = 20;
 
   const matSelect = $('material-select') as unknown as HTMLSelectElement;
   let orientation: DipoleOrientation = 'isotropic';
@@ -341,7 +345,17 @@ initPermalinks({
     const tau0 = val('tau-num', 12);
     const c = colors();
 
-    const f0 = purcellAt(lam, epsAt(lam), nh, r, d, orientation, LMAX);
+    // Multipole convergence over everything on screen. purcellAt sums to
+    // convergence and says so; a point that hit the ceiling is reported below.
+    let ellMax = 0, unconverged = 0, worstTail = 0, points = 0;
+    const track = (f: PurcellFactors): PurcellFactors => {
+      points++;
+      if (f.ellUsed > ellMax) ellMax = f.ellUsed;
+      if (!f.converged) { unconverged++; if (f.tailFraction > worstTail) worstTail = f.tailFraction; }
+      return f;
+    };
+
+    const f0 = track(purcellAt(lam, epsAt(lam), nh, r, d, orientation));
     $('out-ftot').textContent = fmt(f0.fTot);
     $('out-frad').textContent = fmt(f0.fRad);
     $('out-qy').textContent = fmt(modifiedQuantumYield(f0, q0));
@@ -354,7 +368,7 @@ initPermalinks({
     for (let i = 0; i < GAP_POINTS; i++) {
       const g = 1 + (200 - 1) * i / (GAP_POINTS - 1);
       gaps[i] = g;
-      const f = purcellAt(lam, eps, nh, r, g, orientation, LMAX);
+      const f = track(purcellAt(lam, eps, nh, r, g, orientation));
       tot[i] = f.fTot; rad[i] = f.fRad; nr[i] = Math.max(f.fNr, 0);
     }
     const gapSeries: Series[] = [
@@ -371,8 +385,19 @@ initPermalinks({
     for (let i = 0; i < LAM_POINTS; i++) {
       const l = 400 + (900 - 400) * i / (LAM_POINTS - 1);
       lams[i] = l;
-      const f = purcellAt(l, epsAt(l), nh, r, d, orientation, LMAX);
+      const f = track(purcellAt(l, epsAt(l), nh, r, d, orientation));
       tot2[i] = f.fTot; rad2[i] = f.fRad;
+    }
+
+    const note = $('conv-note');
+    if (unconverged > 0) {
+      note.dataset.level = 'warn';
+      note.textContent = `Multipole sum NOT converged at ${unconverged} of ${points} points: `
+        + `stopped at \u2113 = ${ellMax} with up to ${(100 * worstTail).toPrecision(2)}% of the rate missing. `
+        + 'Those values are lower bounds.';
+    } else {
+      note.dataset.level = 'ok';
+      note.textContent = `Multipole sum converged at all ${points} points (highest order used: \u2113 = ${ellMax}).`;
     }
     const lamSeries: Series[] = [
       { y: tot2, label: 'F_tot', color: c.tot },
