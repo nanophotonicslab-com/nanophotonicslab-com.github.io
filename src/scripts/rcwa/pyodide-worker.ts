@@ -42,7 +42,7 @@ async function init() {
     post({ type: 'init-progress', stage: 'Installing inkstone…', pct: 0.9 });
     await pyodide.runPythonAsync(`
 import micropip
-await micropip.install('inkstone')
+await micropip.install('inkstone==0.3.15')
 import inkstone
     `);
 

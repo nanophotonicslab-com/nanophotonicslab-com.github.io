@@ -134,6 +134,11 @@ import '../../styles/lab.css';
             </div>
           </div>
 
+          <p id="tm-caution" class="theory-note" role="status" hidden>
+            TM resonances can shift with harmonic count. For the Au grating benchmark,
+            the maximum absolute reflectance error was 0.42 at 25 harmonics and 0.054 at 101.
+            Compare several orders before quoting a result.
+          </p>
           <h3>Wavelength sweep</h3>
           <div class="param-group">
             <div class="fields">
@@ -965,6 +970,13 @@ import '../../styles/lab.css';
 
   // Init
   restoreState();
+  const polarization = document.getElementById('p-pol') as HTMLSelectElement;
+  const tmCaution = document.getElementById('tm-caution')!;
+  function syncCaution() {
+    tmCaution.hidden = polarization.value !== 'p';
+  }
+  polarization.addEventListener('change', syncCaution);
+  syncCaution();
   drawChart();
   new ResizeObserver(drawChart).observe(canvas);
   onThemeChange(drawChart);
