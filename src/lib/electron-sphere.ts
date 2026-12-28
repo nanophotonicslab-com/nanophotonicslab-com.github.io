@@ -648,7 +648,8 @@ export function computeElectronSphereSpectrum(
   energyMaxEv = 5.5,
   points = 140,
 ): ElectronSpectrum {
-  const n = Math.max(24, Math.min(320, Math.round(points)));
+  // 4000 is what the page's point control offers: a lower cap here would thin the grid unannounced.
+  const n = Math.max(24, Math.min(4000, Math.round(points)));
   const energy = new Float64Array(n);
   const eelsTotal = new Float64Array(n);
   const eelsSurface = new Float64Array(n);

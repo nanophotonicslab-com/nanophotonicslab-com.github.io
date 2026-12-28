@@ -89,6 +89,12 @@ describe('electron-sphere stability (audits E3, E5)', () => {
     }
   });
 
+  it('computes every point the page can ask for', () => {
+    const P1 = { radiusNm: 50, beta: 0.5, impactNm: 60, lmax: 1, qCutNm: 0.71, nz: 8 };
+    expect(computeElectronSphereSpectrum(diel(0.4, 2.6), P1, 1.5, 5.5, 801).energy).toHaveLength(801);
+    expect(computeElectronSphereSpectrum(diel(0.4, 2.6), P1, 1.5, 5.5, 4000).energy).toHaveLength(4000);
+  });
+
   it('survives the exact Cherenkov threshold εβ² = 1', () => {
     // n = 2, β = 0.5 → εβ² = 1 exactly; the whole spectrum used to turn NaN
     const spec = computeElectronSphereSpectrum(
