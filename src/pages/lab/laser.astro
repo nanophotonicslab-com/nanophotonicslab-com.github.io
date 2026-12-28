@@ -64,9 +64,9 @@ const laserPresets = [
       <dt>Model</dt>
       <dd>Standard ultrafast-optics relations: time&ndash;bandwidth product (&Delta;t&middot;&Delta;&nu; &ge; TBP), peak power from average power and duty cycle, GDD-induced pulse broadening for transform-limited input pulses.</dd>
       <dt>Assumptions</dt>
-      <dd>Transform-limited input pulses (Gaussian, sech&sup2;, or Lorentzian). Second-order dispersion only (GDD); higher-order dispersion neglected. Linear propagation — no self-phase modulation or nonlinear effects.</dd>
+      <dd>Transform-limited input pulses (Gaussian, sech&sup2;, or Lorentzian), except in the Chirp tab. Second-order dispersion only (GDD); higher-order dispersion neglected. Linear propagation — no self-phase modulation or nonlinear effects.</dd>
       <dt>Limitations</dt>
-      <dd>No higher-order dispersion (TOD, FOD). No chirped input pulses. Gaussian-beam calculator assumes TEM<sub>00</sub> mode only.</dd>
+      <dd>No higher-order dispersion (TOD, FOD). The dispersion tab takes unchirped input pulses. The beam and focus tabs assume a Gaussian profile, with M&sup2; for the rest.</dd>
     </dl>
   </ModelInfo>
 
@@ -1524,6 +1524,10 @@ initPermalinks({
 
 <script>
   import { chartTheme, onThemeChange } from '../../lib/chart-theme';
+  import {
+    TBP, bandwidthTHz, broadened, divergence, gddFromStretch, hermiteH, laguerreL, onAxisPeak,
+    peakPower, rayleighRange, sellmeierGVD,
+  } from '../../lib/laser';
 
   /* ================================================================ */
   /*  Tab switching                                                    */
@@ -1573,45 +1577,7 @@ initPermalinks({
   /*  Constants                                                        */
   /* ================================================================ */
   const c_nm_fs = 299.792458;  // speed of light in nm/fs
-  const c_m_s = 299792458;     // speed of light in m/s
   const ln2 = Math.log(2);
-
-  const TBP: Record<string, number> = { gaussian: 0.4413, sech2: 0.3148, lorentzian: 0.2206 };
-  const SHAPE_K: Record<string, number> = { gaussian: 0.9394, sech2: 0.8813, rect: 1.0 };
-
-  // Sellmeier coefficients: n²(λ) = 1 + Σ Bᵢλ²/(λ²-Cᵢ)  where λ in µm
-  const SELLMEIER: Record<string, { B: number[]; C: number[] }> = {
-    sio2:     { B: [0.6961663, 0.4079426, 0.8974794], C: [0.0684043*0.0684043, 0.1162414*0.1162414, 9.896161*9.896161] },
-    bk7:      { B: [1.03961212, 0.231792344, 1.01046945], C: [0.00600069867, 0.0200179144, 103.560653] },
-    caf2:     { B: [0.5675888, 0.4710914, 3.8484723], C: [0.050263605*0.050263605, 0.1003909*0.1003909, 34.649040*34.649040] },
-    sapphire: { B: [1.4313493, 0.65054713, 5.3414021], C: [0.0726631*0.0726631, 0.1193242*0.1193242, 18.028251*18.028251] },
-    sf10:     { B: [1.62153902, 0.256287842, 1.64447552], C: [0.0122241457, 0.0595736775, 147.468793] },
-  };
-
-  /** Compute GVD (fs²/mm) from Sellmeier coefficients at wavelength λ (nm). */
-  function sellmeierGVD(mat: string, lam_nm: number): number {
-    const s = SELLMEIER[mat];
-    if (!s) return NaN;
-    const lam = lam_nm / 1000;  // µm
-    const lam2 = lam * lam;
-    // n(λ) and derivatives via finite differences (robust and simple)
-    const dl = 0.0001; // µm step
-    function nAtLam(l: number): number {
-      const l2 = l * l;
-      let n2 = 1;
-      for (let i = 0; i < s.B.length; i++) n2 += s.B[i] * l2 / (l2 - s.C[i]);
-      return Math.sqrt(n2);
-    }
-    const n0 = nAtLam(lam);
-    const np = nAtLam(lam + dl);
-    const nm = nAtLam(lam - dl);
-    const d2n = (np - 2 * n0 + nm) / (dl * dl);  // d²n/dλ² in 1/µm²
-    // GVD = (λ³/(2πc²)) × d²n/dλ²  — but we want fs²/mm
-    // c = 299792.458 µm/ps = 0.299792458 µm/fs
-    const c_um_fs = 0.299792458;
-    const gvd = (lam * lam * lam) / (2 * Math.PI * c_um_fs * c_um_fs) * d2n;  // fs²/µm
-    return gvd * 1000;  // fs²/mm
-  }
 
   /* ================================================================ */
   /*  Helpers                                                          */
@@ -1664,7 +1630,7 @@ initPermalinks({
       const dlam = parseFloat(tbpDlam.value);
       if (!dlam || dlam <= 0) return;
       // Δν = c · Δλ / λ²  (all in nm & fs → THz)
-      const dnu_THz = c_nm_fs * dlam / (lam0 * lam0) * 1e3;  // ×1e3: nm/fs→THz
+      const dnu_THz = bandwidthTHz(lam0, dlam);
       const dt_TL_fs = tbp / (dnu_THz * 1e-3);  // TBP / (Δν in 1/fs) = TBP / (dnu_THz × 1e-3)
       tbpDt.value = dt_TL_fs.toFixed(1);
       el<HTMLElement>('tbp-out-dt').textContent = dt_TL_fs.toFixed(2) + ' fs';
@@ -1700,8 +1666,6 @@ initPermalinks({
   /* ================================================================ */
   function calcPeak() {
     const shape = getActiveShape('peak-shape');
-    const k = SHAPE_K[shape];
-
     const pavg_raw = parseFloat(el<HTMLInputElement>('peak-pavg').value);
     const pavg_mul = parseFloat(el<HTMLSelectElement>('peak-pavg-u').value);
     const frep_raw = parseFloat(el<HTMLInputElement>('peak-frep').value);
@@ -1716,7 +1680,7 @@ initPermalinks({
     const dt = dt_raw * dt_mul;           // s
 
     const E = P_avg / f_rep;              // J
-    const P_peak = k * E / dt;            // W
+    const P_peak = peakPower(E, dt, shape);            // W
     const duty = dt * f_rep;
 
     el<HTMLElement>('peak-out-energy').textContent = autoScale(E, energyUnits);
@@ -1764,8 +1728,7 @@ initPermalinks({
     if (!dt_in || isNaN(gvd) || !Number.isFinite(L)) return;
 
     const GDD = gvd * L * passes;  // fs²
-    const ratio = 4 * ln2 * GDD / (dt_in * dt_in);
-    const dt_out = dt_in * Math.sqrt(1 + ratio * ratio);
+    const dt_out = broadened(dt_in, GDD);
     const factor = dt_out / dt_in;
 
     el<HTMLElement>('gdd-out-gdd').textContent = GDD.toFixed(1) + ' fs\u00b2';
@@ -2178,9 +2141,9 @@ initPermalinks({
     syncBeamWaistFields(w0_um);
 
     const lam_um = lam_nm / 1000;
-    const zR_um = Math.PI * w0_um * w0_um / (M2 * lam_um);
+    const zR_um = rayleighRange(lam_um, w0_um, M2);
     const zR_mm = zR_um / 1000;
-    const theta_rad = M2 * lam_um / (Math.PI * w0_um);  // half-angle
+    const theta_rad = divergence(lam_um, w0_um, M2);  // half-angle
     const theta_mrad = theta_rad * 1000;
     const wz_um = w0_um * Math.sqrt(1 + (z_mm / zR_mm) * (z_mm / zR_mm));
 
@@ -2372,13 +2335,13 @@ initPermalinks({
     const dt_s = dt_fs * 1e-15;
 
     // Focused spot: w0 = M² · λ · f / (π · w_in)
-    const w0_m = M2 * lam_m * f_m / (Math.PI * w_in_m);
+    const w0_m = divergence(lam_m, w_in_m, M2) * f_m;
     const w0_um = w0_m * 1e6;
-    const zR_m = Math.PI * w0_m * w0_m / (M2 * lam_m);
+    const zR_m = rayleighRange(lam_m, w0_m, M2);
     const zR_um = zR_m * 1e6;
 
     // Peak power (assume Gaussian)
-    const P_peak = 0.9394 * E_J / dt_s;
+    const P_peak = peakPower(E_J, dt_s);
 
     // On-axis peak, not an area average: for I(r) = I0·exp(-2r²/w0²) the total
     // power is P = I0·πw0²/2, so the peak is exactly twice the TOTAL power over
@@ -2386,12 +2349,11 @@ initPermalinks({
     // intensity over that disc is 0.432·I0, not I0/2). Cross-checked against the
     // Light Conversion Optics Toolbox (pulse peak intensity and fluence), which
     // reports the same 2E/(πw0²).
-    const area_m2 = Math.PI * w0_m * w0_m;
-    const area_cm2 = area_m2 * 1e4;
-    const I_W_cm2 = 2 * P_peak / area_cm2;
+    const w0_cm = w0_m * 100;
+    const I_W_cm2 = onAxisPeak(P_peak, w0_cm);
 
     // Peak fluence: F = 2E / (π · w0²)
-    const F_J_cm2 = 2 * E_J / area_cm2;
+    const F_J_cm2 = onAxisPeak(E_J, w0_cm);
 
     // Display
     el<HTMLElement>('foc-out-w0').textContent = w0_um >= 1 ? w0_um.toFixed(2) + ' \u00b5m' : (w0_um * 1000).toFixed(1) + ' nm';
@@ -2839,7 +2801,7 @@ initPermalinks({
     const f_rep = frep_raw * frep_mul;
     const dt_s = dt_fs * 1e-15;
     const E_J = P_avg / f_rep;
-    const P_peak = 0.9394 * E_J / dt_s;
+    const P_peak = peakPower(E_J, dt_s);
 
     // Spectral power density (W/nm)
     const S_avg = P_avg / dlam_nm;
@@ -3004,7 +2966,7 @@ initPermalinks({
     if (!dt_actual || !lam0 || !dlam) return;
 
     // TL duration (Gaussian TBP)
-    const dnu_THz = c_nm_fs * dlam / (lam0 * lam0) * 1e3;
+    const dnu_THz = bandwidthTHz(lam0, dlam);
     const dt_TL = TBP.gaussian / (dnu_THz * 1e-3);
     el<HTMLInputElement>('chirp-dtTL').value = dt_TL.toFixed(1);
 
@@ -3019,7 +2981,7 @@ initPermalinks({
     // GDD from: dt_out = dt_TL * sqrt(1 + (4ln2 * GDD / dt_TL²)²)
     // → (dt_out/dt_TL)² = 1 + (4ln2 * GDD / dt_TL²)²
     // → GDD = ± dt_TL² * sqrt((dt_out/dt_TL)² - 1) / (4ln2)
-    const gddAbs = dt_TL * dt_TL * Math.sqrt(ratio * ratio - 1) / (4 * ln2);
+    const gddAbs = gddFromStretch(dt_TL, dt_actual);
     el<HTMLElement>('chirp-out-gdd').textContent = '\u00b1' + gddAbs.toFixed(0) + ' fs\u00b2';
     el<HTMLElement>('chirp-out-comp').textContent = '\u2213' + gddAbs.toFixed(0) + ' fs\u00b2';
 
@@ -3139,30 +3101,6 @@ initPermalinks({
   /*  Calculator: Beam Modes (LG / HG)                                 */
   /* ================================================================ */
   function modesFamily(): string { return getActiveShape('modes-family'); }
-
-  // Generalized Laguerre polynomial L_p^|l|(x)
-  function laguerreL(p: number, absL: number, x: number): number {
-    if (p === 0) return 1;
-    if (p === 1) return 1 + absL - x;
-    let prev2 = 1, prev1 = 1 + absL - x;
-    for (let k = 2; k <= p; k++) {
-      const curr = ((2 * k - 1 + absL - x) * prev1 - (k - 1 + absL) * prev2) / k;
-      prev2 = prev1; prev1 = curr;
-    }
-    return prev1;
-  }
-
-  // Hermite polynomial H_n(x)
-  function hermiteH(n: number, x: number): number {
-    if (n === 0) return 1;
-    if (n === 1) return 2 * x;
-    let prev2 = 1, prev1 = 2 * x;
-    for (let k = 2; k <= n; k++) {
-      const curr = 2 * x * prev1 - 2 * (k - 1) * prev2;
-      prev2 = prev1; prev1 = curr;
-    }
-    return prev1;
-  }
 
   /* LG and HG have one typeset profile each, pre-rendered in the Notes card;
      the indices are unbounded, so the line that names the mode and counts its
