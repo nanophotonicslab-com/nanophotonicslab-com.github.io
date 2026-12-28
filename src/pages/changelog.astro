@@ -13,6 +13,18 @@ import Layout from '../layouts/Layout.astro';
     <div class="container changelog">
 
       <article class="changelog__entry">
+        <h2>2026-12-28</h2>
+        <ul>
+          <li><strong>Maturity labels:</strong> The <em>Model &amp; Assumptions</em> panel of every tool now defines its label and states what the tool has been checked against. The Lab index explains the three labels.</li>
+          <li><strong>Unit Converter:</strong> Atomic units now use the CODATA 2018 values. The previous factors were older or rounded; the largest change is 0.02% in the atomic unit of magnetic field.</li>
+          <li><strong>BEM Solver:</strong> The page shows the real size of the mesh and the time left, asks before starting a heavy mesh and refuses one that does not fit in the browser. Every nanorod mesh was in that last case, whatever the density chosen. The share link now carries the number of points and the mesh density.</li>
+          <li><strong>Mie Scattering:</strong> Electron spectra are now computed at the number of points requested, up to 4000. They were cut to 320 without notice.</li>
+          <li><strong>Tests:</strong> The Photon, Units and Laser calculators are now covered by the test suite, against independently computed values.</li>
+          <li><strong>About:</strong> Added a statement on the use of AI in the development of the site.</li>
+        </ul>
+      </article>
+
+      <article class="changelog__entry">
         <h2>2026-06-10</h2>
         <ul>
           <li><strong>Presets:</strong> Added example presets to Mie, Cylinder, BEM, Photothermal, and Laser tools.</li>

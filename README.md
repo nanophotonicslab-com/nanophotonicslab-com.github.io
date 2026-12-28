@@ -46,8 +46,9 @@ Eighteen tools, grouped the way the site groups them.
 Plus a [Methods Assistant](https://nanophotonicslab.com/lab/assistant/), semantic search over
 computational-photonics notes, run locally in the browser.
 
-Every tool carries a maturity badge (**Stable** / **Beta** / **Experimental**), an
-information box stating its model, assumptions and limitations, and export to PNG, CSV and a
+Every tool carries a maturity badge (**Stable** / **Beta** / **Experimental**; definitions and
+the evidence behind each one in `src/lib/maturity.ts`), an information box stating its model,
+assumptions and limitations, and export to PNG, CSV and a
 shareable permalink that encodes the whole parameter set in the URL — open one and you get
 that calculation back exactly.
 
@@ -103,9 +104,9 @@ encode analytical limits (Rayleigh scaling, the bare-dipole limit far from a sph
 agreement with published reference tables, parity against PyRAMIDS and DeepTrack2, and a
 regression test for every numerical defect found in past audits.
 
-The three Pyodide solvers are not covered by this suite, which is TypeScript-only. The BEM
-solver is instead validated end-to-end against exact Mie theory; RCWA rests on the upstream
-validation of `inkstone`; Electrostatics-FD carries its own pytest suite, plus
+The physics of the three Pyodide solvers is not covered by this suite, which is TypeScript-only.
+The BEM solver has been compared end-to-end with exact Mie theory, for spheres only; RCWA rests
+on the upstream validation of `inkstone`; Electrostatics-FD carries its own pytest suite, plus
 `npm run check:wheel`, which fails when the committed wheel no longer matches its sources.
 All three are marked *Experimental* for that reason.
 
