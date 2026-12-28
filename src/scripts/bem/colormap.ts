@@ -44,15 +44,19 @@ export function drawColorbar(
   label: string,
 ): void {
   const ctx = canvas.getContext('2d')!;
-  const w = canvas.width;
-  const h = canvas.height;
+  const w = 104, h = 260;   // CSS px
+  const dpr = Math.max(window.devicePixelRatio || 1, 1);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  ctx.scale(dpr, dpr);
   const barW = 20;
   const barX = 10;
   const barTop = 30;
   const barBot = h - 30;
   const barH = barBot - barTop;
 
-  ctx.clearRect(0, 0, w, h);
 
   // Draw color gradient
   for (let y = 0; y < barH; y++) {
@@ -72,10 +76,10 @@ export function drawColorbar(
   ctx.fillStyle = ct.text;
   ctx.font = '11px Inter, system-ui';
   ctx.textAlign = 'left';
-  ctx.fillText(max.toFixed(1), barX + barW + 5, barTop + 5);
-  ctx.fillText(min.toFixed(1), barX + barW + 5, barBot + 3);
+  for (const t of [0, 0.5, 1]) {
+    ctx.fillText((min + t * (max - min)).toPrecision(3), barX + barW + 5, barBot - t * barH + 4);
+  }
 
   // Title
-  ctx.textAlign = 'center';
-  ctx.fillText(label, barX + barW / 2, 15);
+  ctx.fillText(label, barX, 15);
 }

@@ -20,7 +20,7 @@ the MNPBEM toolbox `@mieret/decayrate.m` to ~1e-9.
 
 ## BEM solver
 
-`public/wasm/nplab_bem-0.1.0-py3-none-any.whl` is an independent Python implementation of
+`public/wasm/nplab_bem-0.1.3-py3-none-any.whl` is an independent Python implementation of
 the Galerkin boundary-element scheme with Raviart–Thomas basis functions formulated in:
 
 > U. Hohenester, N. Reichelt & G. Unger, *"Nanophotonic resonance modes with the nanobem

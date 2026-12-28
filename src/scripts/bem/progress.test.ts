@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatDuration, meshCost, progressMessage } from './progress';
-import { PyodideBridge, type SolveParams } from './pyodide-bridge';
+import { formatDuration, friendlyError, meshCost, progressMessage, secondsPerWavelength } from './progress';
+import { CancelledError, PyodideBridge } from './pyodide-bridge';
+import type { SolveParams, SpectrumPoint } from './model';
 
 describe('progress of a BEM solve', () => {
   it('counts the points and extrapolates the mean time per wavelength', () => {
@@ -15,22 +16,35 @@ describe('progress of a BEM solve', () => {
 });
 
 describe('mesh size', () => {
-  it('states the faces the mesh has', () => {
-    expect(meshCost(80)).toEqual({ verdict: 'ok', message: 'Mesh: 80 faces, 240 unknowns.' });
-    expect(meshCost(320).verdict).toBe('ok');
+  it('states the faces the mesh has and the rough time of the sweep', () => {
+    expect(meshCost(80, 20)).toEqual({
+      verdict: 'ok', message: 'Mesh: 80 faces, 240 unknowns. Roughly 6 s for 20 wavelengths on an Apple M4 Pro.',
+    });
+    expect(meshCost(80, NaN).message).toBe('Mesh: 80 faces, 240 unknowns.');
   });
+  it.each([[80, 0.34], [176, 1.2], [320, 3.5], [408, 5.0], [736, 16.5]])(
+    'the time for %i faces is within 20%% of the measured %f s', (faces, measured) => {
+      expect(Math.abs(secondsPerWavelength(faces) / measured - 1)).toBeLessThan(0.2);
+    });
   it('asks before a mesh above the practical limit', () => {
-    expect(meshCost(1000).verdict).toBe('ok');
-    expect(meshCost(1280).verdict).toBe('slow');
+    expect(meshCost(1000, 20).verdict).toBe('ok');
+    expect(meshCost(1280, 20).verdict).toBe('slow');
   });
-  // 4096 faces is what rod_mesh() of the 0.1.0 wheel returns at every density of the page
-  it('refuses a matrix that Pyodide cannot allocate', () => {
-    const cost = meshCost(4096);
+  it('refuses matrices that Pyodide cannot hold', () => {
+    expect(meshCost(2990, 20).verdict).toBe('slow');
+    const cost = meshCost(2992, 20);
     expect(cost.verdict).toBe('too-large');
-    expect(cost.message).toContain('4096 faces, 12288 unknowns');
-    expect(cost.message).toContain('2.3 GiB');
-    expect(meshCost(3860).verdict).toBe('slow');
-    expect(meshCost(3862).verdict).toBe('too-large');
+    expect(cost.message).toContain('2992 faces, 8976 unknowns');
+    expect(cost.message).toContain('3.0 GiB');
+  });
+});
+
+describe('solver errors', () => {
+  it('keeps the last line of a Python traceback', () => {
+    expect(friendlyError('Traceback (most recent call last):\n  File "x", line 1\nValueError: bad mesh\n')).toBe('ValueError: bad mesh');
+  });
+  it('says what to do when memory runs out', () => {
+    expect(friendlyError('Traceback\nnumpy._core._exceptions._ArrayMemoryError: Unable to allocate 2 GiB')).toContain('lower mesh density');
   });
 });
 
@@ -54,13 +68,23 @@ describe('bridge to the worker', () => {
     // the geometry changes twice before the worker, which is serial, answers the first time
     const first = bridge.generateMesh({} as SolveParams);
     const second = bridge.generateMesh({} as SolveParams);
-    const failed = bridge.surfaceFields(500);
+    const points: SpectrumPoint[] = [];
+    const sweep = bridge.solveSpectrum({} as SolveParams, p => points.push(p));
+    const failed = bridge.generateMesh({} as SolveParams);
     worker.onmessage({ data: { type: 'mesh-result', mesh: { nFaces: 80 } } });
     worker.onmessage({ data: { type: 'mesh-result', mesh: { nFaces: 4096 } } });
+    worker.onmessage({ data: { type: 'solve-point', point: { wavelength: 500 } } });
+    worker.onmessage({ data: { type: 'solve-done' } });
     worker.onmessage({ data: { type: 'solve-error', error: 'boom' } });
     expect((await first).nFaces).toBe(80);
     expect((await second).nFaces).toBe(4096);
+    await sweep;
+    expect(points.map(p => p.wavelength)).toEqual([500]);
     await expect(failed).rejects.toThrow('boom');
-    expect(sent.map(m => m.type)).toEqual(['init', 'generate-mesh', 'generate-mesh', 'surface-fields']);
+    expect(sent.map(m => m.type)).toEqual(['init', 'generate-mesh', 'generate-mesh', 'solve-spectrum', 'generate-mesh']);
+
+    const stopped = bridge.solveSpectrum({} as SolveParams, () => {});
+    bridge.terminate();
+    await expect(stopped).rejects.toBeInstanceOf(CancelledError);
   });
 });

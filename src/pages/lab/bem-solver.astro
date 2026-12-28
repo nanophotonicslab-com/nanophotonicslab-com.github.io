@@ -6,10 +6,13 @@ import ToolMeta from '../../components/ToolMeta.astro';
 import ParamsDrawer from '../../components/ParamsDrawer.astro';
 import '../../styles/lab.css';
 
+const water = 1.77, air = 1;
+const shared = { 'subdivisions-input': 1, 'polarization-select': 'x' };
+// Ranges chosen around the extinction peak of each particle, sampled every 10 nm.
 const bemPresets: { label: string; values: Record<string, string | number> }[] = [
-  { label: 'Au sphere in water', values: { 'shape-select': 'sphere', 'material-select': 'au', 'radius-input': 25, 'eps-medium-input': 1.77, 'wl-min-input': 400, 'wl-max-input': 800, 'wl-npoints-input': 20 } },
-  { label: 'Ag nanorod in air', values: { 'shape-select': 'rod', 'material-select': 'ag', 'radius-input': 15, 'length-input': 100, 'eps-medium-input': 1.00, 'wl-min-input': 300, 'wl-max-input': 600, 'wl-npoints-input': 20 } },
-  { label: 'Au nanorod in water', values: { 'shape-select': 'rod', 'material-select': 'au', 'radius-input': 20, 'length-input': 80, 'eps-medium-input': 1.77, 'wl-min-input': 400, 'wl-max-input': 900, 'wl-npoints-input': 25 } },
+  { label: 'Au sphere in water', values: { ...shared, 'shape-select': 'sphere', 'material-select': 'au', 'radius-input': 25, 'eps-medium-input': water, 'wl-min-input': 450, 'wl-max-input': 650, 'wl-npoints-input': 21 } },
+  { label: 'Au nanorod in water', values: { ...shared, 'shape-select': 'rod', 'material-select': 'au', 'radius-input': 20, 'length-input': 80, 'eps-medium-input': water, 'wl-min-input': 500, 'wl-max-input': 800, 'wl-npoints-input': 31 } },
+  { label: 'Ag nanorod in air', values: { ...shared, 'shape-select': 'rod', 'material-select': 'ag', 'radius-input': 15, 'length-input': 100, 'eps-medium-input': air, 'wl-min-input': 400, 'wl-max-input': 700, 'wl-npoints-input': 31 } },
 ];
 ---
 
@@ -20,8 +23,8 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
       <h1>BEM <span class="gradient-text">Solver</span></h1>
       <p class="widget-hero__subtitle">
         Solve Maxwell's equations for metallic nanoparticles using Galerkin BEM with
-        Raviart-Thomas elements. Compute cross-sections, near-field enhancement, and more
-        — all in your browser.
+        Raviart-Thomas elements. Compute cross-sections and surface-field maps for each
+        polarization, all in your browser.
       </p>
       <ToolMeta slug="bem-solver" name="BEM Solver" />
     </div>
@@ -33,10 +36,14 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
       <dd>Full-wave retarded boundary element method (BEM). Surface currents are expanded in Raviart&ndash;Thomas basis functions on a triangular mesh; Maxwell's equations are solved via surface integral equations.</dd>
       <dt>Assumptions</dt>
       <dd>Piecewise-homogeneous media (sharp interfaces), local and isotropic dielectric response, no spatial dispersion.</dd>
+      <dt>Illumination</dt>
+      <dd>A plane wave travels along <em>z</em>. The axis of the nanorod is <em>x</em>, so <em>x</em> polarization drives its longitudinal plasmon and <em>y</em> the transverse one. For unpolarized light the page gives the mean of the two cross-sections and the root mean square (RMS) of the two field maps.</dd>
       <dt>Validity</dt>
-      <dd>The formulation holds for any closed particle; this page meshes spheres and nanorods. Accuracy depends on the mesh: finer ones converge but take longer. For a sphere, the <a href={`${import.meta.env.BASE_URL}lab/mie-scattering/`}>Mie calculator</a> is exact and immediate.</dd>
+      <dd>The formulation holds for any closed particle; this page meshes spheres and round-capped nanorods. The mesh is inscribed in the particle, so a coarse one is slightly smaller than the real shape and gives lower cross-sections: for a gold sphere of radius 25 nm in water near its resonance, extinction is 12&ndash;15% below exact Mie theory with 80 faces and 3&ndash;4% with 320. Solve again at Medium density to see how much a result depends on the mesh. For a sphere, the <a href={`${import.meta.env.BASE_URL}lab/mie-scattering/`}>Mie calculator</a> is exact and immediate.</dd>
+      <dt>Field map</dt>
+      <dd>|E|/|E<sub>0</sub>| just outside the metal, at the centre of each face. The maximum is the largest of these values, not the field at a sharper point between them, and it is more sensitive to the mesh than the cross-sections.</dd>
       <dt>Limitations</dt>
-      <dd>Browser memory limits mesh resolution (~1000 triangles practical). The plane wave travels along the axis of the nanorod, so its longitudinal plasmon is not excited, and the nanorod mesh is at present too large to be solved in the browser. No periodic boundaries, no substrate, no non-local corrections. First load downloads ~35 MB (Pyodide + dependencies).</dd>
+      <dd>Browser memory limits the mesh: above about 1000 faces a solve is slow, and near 3000 it no longer fits. Long, thin rods need the most faces. Results are unreliable when the metal is almost index-matched to the medium; the page warns when that happens. Metals use the Johnson &amp; Christy tables, without size corrections. No periodic boundaries, no substrate, no non-local corrections. First load downloads ~35 MB (Pyodide + dependencies).</dd>
       <dt>References</dt>
       <dd>U. Hohenester, N. Reichelt &amp; G. Unger, Comput. Phys. Commun. <strong>276</strong>, 108337 (2022).</dd>
     </dl>
@@ -48,11 +55,11 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
 
         <!-- Left: Controls -->
         <ParamsDrawer>
-        <div class="controls card">
-          <PresetStrip presets={bemPresets} canvasId="spectrum-canvas" />
+        <div class="controls card" id="bem-controls">
+          <PresetStrip presets={bemPresets} />
           <h3>Geometry</h3>
           <div class="param">
-            <div class="param-header"><label>Shape</label></div>
+            <div class="param-header"><label for="shape-select">Shape</label></div>
             <select id="shape-select" class="param-select">
               <option value="sphere" selected>Sphere</option>
               <option value="rod">Nanorod</option>
@@ -60,14 +67,14 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
           </div>
           <div class="param">
             <div class="param-header">
-              <label>Radius (nm)</label>
+              <label for="radius-input">Radius (nm)</label>
               <input type="number" class="param-number" id="radius-input" value="25" step="5" min="5" max="100">
             </div>
           </div>
-          <div class="param" id="length-param" style="display:none">
+          <div class="param" id="length-param" hidden>
             <div class="param-header">
-              <label>Length (nm)</label>
-              <input type="number" class="param-number" id="length-input" value="150" step="10" min="20" max="500">
+              <label for="length-input">Total length (nm)</label>
+              <input type="number" class="param-number" id="length-input" value="100" step="10" min="10" max="500">
             </div>
           </div>
           <div class="param">
@@ -83,7 +90,7 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
 
           <h3>Material</h3>
           <div class="param">
-            <div class="param-header"><label>Particle</label></div>
+            <div class="param-header"><label for="material-select">Particle</label></div>
             <select id="material-select" class="param-select">
               <option value="au" selected>Gold (Au)</option>
               <option value="ag">Silver (Ag)</option>
@@ -91,8 +98,8 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
           </div>
           <div class="param">
             <div class="param-header">
-              <label>Medium &epsilon;<sub>m</sub></label>
-              <input type="number" class="param-number" id="eps-medium-input" value="1.77" step="0.01" min="1">
+              <label for="eps-medium-input">Medium &epsilon;<sub>m</sub></label>
+              <input type="number" class="param-number" id="eps-medium-input" value="1.77" step="0.01" min="1" max="10">
             </div>
             <div class="preset-row">
               <button class="preset-btn" data-eps="1.00">Air</button>
@@ -105,24 +112,38 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
           <h3>Wavelength</h3>
           <div class="param">
             <div class="param-header">
-              <label>&lambda; range (nm)</label>
+              <span class="range-label">Vacuum &lambda; range (nm)</span>
             </div>
             <div class="range-row">
-              <input type="number" class="param-number" id="wl-min-input" value="400" step="10" min="300">
+              <input type="number" class="param-number" id="wl-min-input" value="400" step="10" min="300" max="1200" aria-label="First wavelength (nm)">
               <span>&mdash;</span>
-              <input type="number" class="param-number" id="wl-max-input" value="800" step="10" max="1000">
+              <input type="number" class="param-number" id="wl-max-input" value="800" step="10" min="300" max="1200" aria-label="Last wavelength (nm)">
             </div>
           </div>
           <div class="param">
             <div class="param-header">
-              <label>Points</label>
-              <input type="number" class="param-number" id="wl-npoints-input" value="20" step="5" min="5" max="50">
+              <label for="wl-npoints-input">Points</label>
+              <input type="number" class="param-number" id="wl-npoints-input" value="21" step="1" min="2" max="101">
             </div>
           </div>
 
+          <h3>Polarization</h3>
+          <div class="param">
+            <div class="param-header">
+              <label for="polarization-select">Incident field</label>
+              <select id="polarization-select" class="param-select">
+                <option value="x" selected>x</option>
+                <option value="y">y</option>
+                <option value="mean">Unpolarized</option>
+              </select>
+            </div>
+            <p class="field-note">The wave travels along <em>z</em>. One solve covers every polarization, so changing it is immediate.</p>
+          </div>
+
+          <p class="input-error" id="input-error" role="alert" hidden></p>
           <div class="solve-row">
             <button id="solve-btn" class="btn btn--primary solve-btn" disabled data-umami-event="bem-solve">Solve</button>
-            <button id="cancel-btn" class="btn btn--outline cancel-btn" style="display:none">Stop</button>
+            <button id="cancel-btn" class="btn btn--outline cancel-btn" type="button" hidden>Stop</button>
           </div>
 
           <div class="progress-bar" role="progressbar" aria-label="Solver progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -135,11 +156,18 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
         <!-- Center: 3D Viewport -->
         <div class="viewport-panel card">
           <div class="viewport-toolbar">
-            <button id="wireframe-btn" class="toolbar-btn" title="Toggle wireframe">&#9634;</button>
-            <button id="reset-view-btn" class="toolbar-btn" title="Reset camera">&#8634;</button>
+            <button id="wireframe-btn" class="toolbar-btn" title="Toggle wireframe" aria-label="Toggle wireframe" aria-pressed="false" type="button">&#9634;</button>
+            <button id="reset-view-btn" class="toolbar-btn" title="Reset camera" aria-label="Reset camera" type="button">&#8634;</button>
           </div>
           <div id="viewport-container" class="viewport-canvas"></div>
-          <canvas id="colorbar" class="colorbar-canvas" width="80" height="300" aria-label="Near-field intensity color scale"></canvas>
+          <canvas id="colorbar" class="colorbar-canvas" role="img" aria-label="Color scale of the surface field" hidden></canvas>
+          <div class="viewport-footer">
+            <p id="viewport-caption" role="status"></p>
+            <p class="axis-key" aria-label="Axes and arrows of the 3D view">
+              <span style="--key: rgb(255 0 0)">x</span><span style="--key: rgb(0 192 0)">y</span><span style="--key: rgb(0 0 255)">z</span>
+              <span style="--key: var(--primary)">k (wave)</span><span style="--key: var(--rose)">E (polarization)</span>
+            </p>
+          </div>
         </div>
 
         <!-- Right: Summary -->
@@ -148,15 +176,30 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
           <div id="summary-table" class="summary-table">
             <p class="text-muted">Run a solve to see results.</p>
           </div>
+          <div id="warnings" class="warnings" role="status"></div>
         </div>
 
       </div>
 
       <!-- Spectrum: full width below -->
       <div class="spectrum-panel card">
-        <h3>Spectrum</h3>
-        <canvas id="spectrum-canvas" class="spectrum-canvas" width="1200" height="400" aria-label="Cross-section spectrum"></canvas>
-        <p class="hint">Click on the chart to select a wavelength for 3D field view.</p>
+        <div class="spectrum-head">
+          <h3>Spectrum</h3>
+          <div class="export-row">
+            <button id="save-png-btn" class="preset-btn" type="button" disabled>Chart PNG</button>
+            <button id="save-csv-btn" class="preset-btn" type="button" disabled>Spectrum CSV</button>
+            <button id="save-map-btn" class="preset-btn" type="button" disabled>Field map PNG</button>
+          </div>
+        </div>
+        <p id="stale-note" class="stale-note" role="status" hidden>The settings have changed since this solve. Press Solve to update the results.</p>
+        <canvas id="spectrum-canvas" class="spectrum-canvas" role="img" aria-label="Extinction, scattering and absorption cross-sections against wavelength"></canvas>
+        <div class="wavelength-row" id="wavelength-row" hidden>
+          <label for="wavelength-slider">Selected &lambda;</label>
+          <input type="range" class="param-slider" id="wavelength-slider" min="0" max="0" step="1" value="0">
+          <output id="wavelength-output" for="wavelength-slider"></output>
+          <button id="peak-btn" class="preset-btn" type="button">Go to max</button>
+        </div>
+        <p class="hint">Click the chart or move the slider to see the field map at any solved wavelength. The ring marks the largest sampled extinction.</p>
       </div>
 
       <!-- Status bar -->
@@ -177,6 +220,7 @@ initPermalinks({
   wl_max: 'wl-max-input',
   n: 'wl-npoints-input',
   mesh: 'subdivisions-input',
+  pol: 'polarization-select',
 });
 </script>
 </Layout>
@@ -187,6 +231,9 @@ initPermalinks({
 </script>
 
 <style>
+  /* `hidden` must win over the display set by the classes below and in lab.css */
+  .bem-layout [hidden], .spectrum-panel [hidden] { display: none; }
+
   /* Three-column layout */
   .bem-layout {
     display: grid;
@@ -208,7 +255,7 @@ initPermalinks({
   .spectrum-panel h3 {
     font-size: 0.85rem; font-weight: 600; text-transform: uppercase;
     letter-spacing: 0.05em; color: var(--text-soft);
-    margin: 0 0 var(--space-sm);
+    margin: 0;
   }
   .range-row {
     display: flex; align-items: center; gap: var(--space-xs);
@@ -229,6 +276,28 @@ initPermalinks({
   .cancel-btn:hover {
     background: var(--rose); color: white;
   }
+  .range-label { font-size: 0.875rem; font-weight: 500; color: var(--text); }
+  .field-note { font-size: 0.75rem; color: var(--text-soft); line-height: 1.5; }
+  .input-error, .stale-note, .warnings :global(p) {
+    padding: var(--space-sm); border-radius: var(--radius-sm);
+    font-size: 0.8rem; line-height: 1.5;
+    background: var(--warning-soft); color: var(--warning-ink);
+  }
+  .input-error { margin-top: var(--space-md); background: var(--danger-soft); color: var(--danger-ink); }
+  .stale-note { margin-bottom: var(--space-sm); }
+  .warnings { display: grid; gap: var(--space-sm); margin-top: var(--space-md); }
+  .spectrum-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: var(--space-sm); margin-bottom: var(--space-sm);
+  }
+  .export-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+  .preset-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .wavelength-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm);
+    margin-top: var(--space-sm); font-size: 0.85rem;
+  }
+  .wavelength-row .param-slider { flex: 1 1 160px; }
+  .wavelength-row output { min-width: 5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .progress-text {
     font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;
     min-height: 1.2em;
@@ -244,6 +313,15 @@ initPermalinks({
   }
   .mesh-info[data-verdict='too-large'] {
     background: var(--danger-soft); color: var(--danger-ink);
+  }
+
+  .bem-layout > * { min-width: 0; }
+  /* Keep the tool menu accessible beside the narrow 3D viewport. */
+  @media (max-width: 640px) {
+    :global(.lab-bar__inner) { flex-wrap: wrap; }
+    :global(.lab-bar__cat-btn) { padding-inline: 0.35rem; }
+    :global(.lab-bar__cat) { position: static; }
+    :global(.lab-bar__dropdown) { left: 1rem; right: 1rem; }
   }
 
   /* Viewport */
@@ -265,10 +343,21 @@ initPermalinks({
   .toolbar-btn:hover { background: var(--primary-light); color: var(--primary-dark); }
 
   .viewport-canvas {
-    flex: 1; min-height: 400px;
+    position: relative; flex: 1; min-height: 400px;
   }
+  .viewport-panel :global(.viewport-canvas canvas) { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
   .colorbar-canvas {
-    position: absolute; bottom: 16px; left: 16px;
+    position: absolute; top: 12px; left: 16px; pointer-events: none;
+  }
+  .viewport-footer {
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px var(--space-md);
+    padding: var(--space-sm) var(--space-md); border-top: 1px solid var(--bg-muted);
+    font-size: 0.8rem; color: var(--text); min-height: 2.6rem;
+  }
+  .axis-key { display: flex; flex-wrap: wrap; gap: 0.7rem; color: var(--text-soft); }
+  .axis-key span::before {
+    content: ''; display: inline-block; width: 10px; height: 3px; margin-right: 4px;
+    vertical-align: middle; background: var(--key);
   }
 
   /* Results */
@@ -285,7 +374,7 @@ initPermalinks({
   .results-panel h3:first-child { margin-top: 0; }
 
   .spectrum-canvas {
-    width: 100%; height: auto; border: 1px solid var(--bg-muted);
+    display: block; width: 100%; height: 380px; cursor: pointer; border: 1px solid var(--bg-muted);
     border-radius: var(--radius-sm);
   }
   .hint {
@@ -295,15 +384,15 @@ initPermalinks({
   .summary-table {
     font-size: 0.85rem;
   }
-  .data-table {
-    width: 100%; border-collapse: collapse;
-  }
-  .data-table td {
+  /* written by the script, which knows nothing of Astro's scoped classes */
+  .summary-table :global(.data-table) { width: 100%; border-collapse: collapse; }
+  .summary-table :global(th), .summary-table :global(td) {
     padding: 4px 0; border-bottom: 1px solid var(--bg-muted);
   }
-  .data-table td:last-child {
-    text-align: right; font-variant-numeric: tabular-nums;
-  }
+  .summary-table :global(th) { text-align: left; font-weight: 400; }
+  .summary-table :global(td) { text-align: right; font-variant-numeric: tabular-nums; }
+  .summary-table :global(.summary-run) { margin-bottom: var(--space-sm); font-weight: 600; line-height: 1.5; }
+  .summary-table :global(.summary-note) { margin-top: var(--space-sm); font-size: 0.75rem; color: var(--text-soft); line-height: 1.5; }
   .text-muted { color: var(--text-muted); }
 
   /* Status bar */

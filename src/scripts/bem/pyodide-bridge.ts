@@ -1,39 +1,27 @@
 /** Promise-based bridge to the Pyodide Web Worker. */
 
-import type { SpectrumData, MeshData } from './state';
-
-export interface SolveParams {
-  shape: string;
-  radius: number;
-  aspectRatio: number;
-  subdivisions: number;
-  material: string;
-  epsRe: number;
-  epsIm: number;
-  epsMedium: number;
-  wavelengths: number[];
-}
-
-export interface SolveResult {
-  spectra: SpectrumData;
-  mesh: MeshData;
-}
+import type { MeshData, SolveParams, SpectrumPoint } from './model';
 
 type InitProgressFn = (stage: string, pct: number) => void;
-type SolveProgressFn = (index: number, total: number, wavelength: number, ext: number, sca: number, abs: number) => void;
+type PointFn = (point: SpectrumPoint) => void;
+
+/** Why a request that was waiting for the worker was dropped. */
+export class CancelledError extends Error {
+  constructor() { super('Cancelled'); }
+}
 
 export class PyodideBridge {
   private worker: Worker | null = null;
   private onInitProgress: InitProgressFn = () => {};
-  private onSolveProgress: SolveProgressFn = () => {};
+  private onPoint: PointFn = () => {};
   /** The worker is serial and answers every request exactly once, so replies match in order. */
   private pending: { resolve: (value: any) => void; reject: (reason: Error) => void }[] = [];
 
   private request<T>(message: object): Promise<T> {
-    if (!this.worker) throw new Error('Worker not initialized');
     return new Promise<T>((resolve, reject) => {
+      if (!this.worker) throw new Error('The solver is not running. Reload the page.');
       this.pending.push({ resolve, reject });
-      this.worker!.postMessage(message);
+      this.worker.postMessage(message);
     });
   }
 
@@ -47,27 +35,33 @@ export class PyodideBridge {
     );
 
     this.worker.onmessage = (e: MessageEvent) => this.handleMessage(e.data);
+    // The worker died, for instance for lack of memory: nothing pending will be answered.
+    this.worker.onerror = (e: ErrorEvent) => this.stop(new Error(e.message || 'The solver stopped unexpectedly. Reload the page.'));
 
     return this.request<void>({ type: 'init' });
   }
 
-  async solveSpectrum(params: SolveParams, onProgress: SolveProgressFn): Promise<SolveResult> {
-    this.onSolveProgress = onProgress;
-    return this.request<SolveResult>({ type: 'solve-spectrum', params });
+  /** Resolves when every wavelength has been reported through `onPoint`. */
+  async solveSpectrum(params: SolveParams, onPoint: PointFn): Promise<void> {
+    this.onPoint = onPoint;
+    return this.request<void>({ type: 'solve-spectrum', params });
   }
 
   async generateMesh(params: SolveParams): Promise<MeshData> {
     return this.request<MeshData>({ type: 'generate-mesh', params });
   }
 
-  async surfaceFields(wavelength: number): Promise<Float64Array> {
-    return this.request<Float64Array>({ type: 'surface-fields', wavelength });
+  /** Stop the worker at once; whatever was waiting for it is rejected with CancelledError. */
+  terminate(): void {
+    this.stop(new CancelledError());
   }
 
-  terminate(): void {
+  private stop(reason: Error): void {
     this.worker?.terminate();
     this.worker = null;
+    const dropped = this.pending;
     this.pending = [];
+    dropped.forEach(p => p.reject(reason));
   }
 
   private handleMessage(msg: any): void {
@@ -75,24 +69,17 @@ export class PyodideBridge {
       case 'init-progress':
         this.onInitProgress(msg.stage, msg.pct);
         break;
+      case 'solve-point':
+        this.onPoint(msg.point);
+        break;
       case 'init-done':
+      case 'solve-done':
         this.pending.shift()?.resolve(undefined);
-        break;
-      case 'init-error':
-        this.pending.shift()?.reject(new Error(msg.error));
-        break;
-      case 'solve-progress':
-        this.onSolveProgress(msg.index, msg.total, msg.wavelength, msg.ext, msg.sca, msg.abs);
         break;
       case 'mesh-result':
         this.pending.shift()?.resolve(msg.mesh);
         break;
-      case 'solve-result':
-        this.pending.shift()?.resolve(msg);
-        break;
-      case 'surface-fields-result':
-        this.pending.shift()?.resolve(msg.enhancement);
-        break;
+      case 'init-error':
       case 'solve-error':
         this.pending.shift()?.reject(new Error(msg.error));
         break;

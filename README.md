@@ -105,7 +105,8 @@ agreement with published reference tables, parity against PyRAMIDS and DeepTrack
 regression test for every numerical defect found in past audits.
 
 The physics of the three Pyodide solvers is not covered by this suite, which is TypeScript-only.
-The BEM solver has been compared end-to-end with exact Mie theory, for spheres only; RCWA rests
+The BEM solver has been compared with exact Mie theory for spheres and with Bempp, on identical
+meshes, for one gold nanorod; RCWA rests
 on the upstream validation of `inkstone`; Electrostatics-FD carries its own pytest suite, plus
 `npm run check:wheel`, which fails when the committed wheel no longer matches its sources.
 All three are marked *Experimental* for that reason.

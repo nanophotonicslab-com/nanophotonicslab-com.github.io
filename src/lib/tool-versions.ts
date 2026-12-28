@@ -7,7 +7,7 @@ export const TOOL_VERSIONS: Record<string, ToolVersion> = {
   'mie-scattering':          { version: '1.0.1', updated: '2026-12-28' },
   'plasmonic-nanoparticles':  { version: '1.0.0', updated: '2026-06-10' },
   'cylinder':                { version: '1.1.0', updated: '2026-08-28' },
-  'bem-solver':              { version: '0.1.1', updated: '2026-12-28' },
+  'bem-solver':              { version: '0.2.0', updated: '2026-12-28' },
   'photothermal':            { version: '1.0.0', updated: '2026-06-10' },
   'bpm':                     { version: '1.0.0', updated: '2026-06-10' },
   'rcwa':                    { version: '0.1.0', updated: '2026-06-10' },

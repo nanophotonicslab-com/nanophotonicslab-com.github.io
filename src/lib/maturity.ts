@@ -112,7 +112,7 @@ export const TOOL_MATURITY: Record<string, ToolMaturity> = {
   'bem-solver': {
     family: 'Toolkit',
     level: 'experimental',
-    evidence: 'Sphere spectra have been compared with exact Mie theory. Nanorods have not been validated, and the solver is not covered by the automated tests.',
+    evidence: 'Spheres have been compared with exact Mie theory, and one gold nanorod (50 × 12.5 nm in water) with the Bempp library on identical meshes. The solver itself is not covered by the automated tests of the site.',
   },
   rcwa: {
     family: 'Toolkit',

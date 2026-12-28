@@ -3,11 +3,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { viridis } from './colormap';
+import { maxOf, minOf, type MeshData, type Polarization } from './model';
 
 const MATERIAL_COLORS: Record<string, [number, number, number]> = {
   au: [0.83, 0.69, 0.22],   // gold
   ag: [0.75, 0.75, 0.78],   // silver
-  custom: [0.65, 0.71, 0.95], // indigo default
 };
 
 export class BEMViewport {
@@ -15,10 +15,21 @@ export class BEMViewport {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
+  // Keep the illustrative metal lighting out of quantitative surface maps.
+  private readonly fieldMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide, toneMapped: false,
+  });
+  private readonly metalMaterial = new THREE.MeshPhongMaterial({
+    vertexColors: true, side: THREE.DoubleSide, flatShading: true,
+  });
   private meshObj: THREE.Mesh | null = null;
   private wireframe: THREE.LineSegments | null = null;
   private grid: THREE.GridHelper;
   private axes: THREE.AxesHelper;
+  /** Direction of the wave (k, along z) and its electric field, beside the particle. */
+  private wave = new THREE.Group();
+  private polarization: Polarization = 'x';
+  private meshData: MeshData | null = null;
   private showWireframe = false;
   private materialKey = 'au';
 
@@ -27,7 +38,7 @@ export class BEMViewport {
     const h = container.clientHeight;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.updateClearColor();
     container.appendChild(this.renderer.domElement);
@@ -50,12 +61,15 @@ export class BEMViewport {
     // Grid and axes — will be rescaled when mesh is set
     this.grid = new THREE.GridHelper(200, 20, 0xa5b4fc, 0xf1f0fb);
     this.grid.rotation.x = Math.PI / 2;
+    this.grid.material.transparent = true;
+    this.grid.material.opacity = 0.18;
     this.scene.add(this.grid);
     this.axes = new THREE.AxesHelper(40);
     this.scene.add(this.axes);
+    this.scene.add(this.wave);
 
     // Resize observer
-    const ro = new ResizeObserver(() => this.resize());
+    const ro = new ResizeObserver(() => requestAnimationFrame(() => this.resize()));
     ro.observe(container);
 
     // Listen for theme changes
@@ -70,10 +84,24 @@ export class BEMViewport {
     this.renderer.setClearColor(bgSoft);
   }
 
-  setMesh(vertices: Float64Array, faces: Int32Array, nFaces: number, nVerts: number): void {
+  /** Show a mesh in the plain colour of its metal. The camera moves only if the size changes. */
+  setMesh(mesh: MeshData, material: string): void {
+    this.materialKey = material;
+    if (mesh === this.meshData) {
+      this.clearField();
+      return;
+    }
+    this.meshData = mesh;
+    const { vertices, faces, nFaces } = mesh;
+    const previousRadius = this.meshObj?.geometry.boundingSphere?.radius ?? 0;
+
     // Remove old mesh
-    if (this.meshObj) this.scene.remove(this.meshObj);
-    if (this.wireframe) this.scene.remove(this.wireframe);
+    for (const old of [this.meshObj, this.wireframe]) {
+      if (!old) continue;
+      this.scene.remove(old);
+      old.geometry.dispose();
+      if (old === this.wireframe) (old.material as THREE.Material).dispose();
+    }
 
     // Build non-indexed geometry (for per-face coloring)
     const positions = new Float32Array(nFaces * 3 * 3);
@@ -86,7 +114,7 @@ export class BEMViewport {
         positions[f * 9 + v * 3 + 0] = vertices[vi * 3 + 0];
         positions[f * 9 + v * 3 + 1] = vertices[vi * 3 + 1];
         positions[f * 9 + v * 3 + 2] = vertices[vi * 3 + 2];
-        const [cr, cg, cb] = MATERIAL_COLORS[this.materialKey] ?? MATERIAL_COLORS.custom;
+        const [cr, cg, cb] = MATERIAL_COLORS[this.materialKey] ?? MATERIAL_COLORS.au;
         colors[f * 9 + v * 3 + 0] = cr;
         colors[f * 9 + v * 3 + 1] = cg;
         colors[f * 9 + v * 3 + 2] = cb;
@@ -98,13 +126,8 @@ export class BEMViewport {
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geom.computeVertexNormals();
 
-    const mat = new THREE.MeshPhongMaterial({
-      vertexColors: true,
-      side: THREE.DoubleSide,
-      flatShading: true,
-    });
-
-    this.meshObj = new THREE.Mesh(geom, mat);
+    this.meshObj = new THREE.Mesh(geom, this.metalMaterial);
+    this.grid.visible = true;
     this.scene.add(this.meshObj);
 
     // Wireframe overlay
@@ -114,43 +137,61 @@ export class BEMViewport {
     this.wireframe.visible = this.showWireframe;
     this.scene.add(this.wireframe);
 
-    // Rescale grid and axes to mesh
-    this.scene.remove(this.grid);
-    this.scene.remove(this.axes);
-    const maxCoord = Math.max(...Array.from(positions).map(Math.abs));
-    const gridSize = Math.ceil(maxCoord / 10) * 20;
-    this.grid = new THREE.GridHelper(gridSize, 20, 0xa5b4fc, 0xf1f0fb);
-    this.grid.rotation.x = Math.PI / 2;
-    this.scene.add(this.grid);
-    this.axes = new THREE.AxesHelper(gridSize * 0.4);
-    this.scene.add(this.axes);
-
-    // Auto-fit camera to mesh bounding sphere
     geom.computeBoundingSphere();
     const r = geom.boundingSphere?.radius ?? 50;
-    const d = r * 3.5;
-    this.camera.position.set(d * 0.7, d * 0.5, d * 0.7);
-    this.controls.target.set(0, 0, 0);
-    this.camera.near = r * 0.01;
-    this.camera.far = r * 100;
-    this.camera.updateProjectionMatrix();
-    this.controls.update();
+    if (Math.abs(r - previousRadius) < 0.01 * r) return;
+
+    // Rescale grid, axes and arrows to the particle
+    this.scene.remove(this.grid);
+    this.scene.remove(this.axes);
+    const gridSize = Math.ceil(r / 10) * 20;
+    this.grid = new THREE.GridHelper(gridSize, 20, 0xa5b4fc, 0xf1f0fb);
+    this.grid.rotation.x = Math.PI / 2;
+    this.grid.material.transparent = true;
+    this.grid.material.opacity = 0.18;
+    this.scene.add(this.grid);
+    this.axes = new THREE.AxesHelper(gridSize * 0.7);
+    this.scene.add(this.axes);
+    this.drawWave();
+    this.resetView();
   }
 
-  setFaceColors(enhancement: Float64Array, minVal?: number, maxVal?: number): void {
+  setPolarization(pol: Polarization): void {
+    this.polarization = pol;
+    this.drawWave();
+  }
+
+  /** k in indigo, pointing to the particle from below; E in rose, along each polarization. */
+  private drawWave(): void {
+    this.wave.children.forEach(c => (c as THREE.ArrowHelper).dispose());
+    this.wave.clear();
+    const r = this.meshObj?.geometry.boundingSphere?.radius ?? 50;
+    const origin = new THREE.Vector3(0, 0, -1.9 * r);
+    const arrow = (x: number, y: number, z: number, length: number, color: number) =>
+      this.wave.add(new THREE.ArrowHelper(new THREE.Vector3(x, y, z), origin, length * r, color, 0.16 * r, 0.1 * r));
+    arrow(0, 0, 1, 0.75, 0x6366f1);
+    if (this.polarization !== 'y') arrow(1, 0, 0, 0.5, 0xf43f5e);
+    if (this.polarization !== 'x') arrow(0, 1, 0, 0.5, 0xf43f5e);
+  }
+
+  /** Colour every face by its field, between the smallest and the largest value. */
+  setFaceColors(enhancement: Float64Array): void {
     if (!this.meshObj) return;
 
+    this.meshObj.material = this.fieldMaterial;
+    this.grid.visible = false;
     const geom = this.meshObj.geometry;
     const colors = geom.getAttribute('color') as THREE.BufferAttribute;
     const nFaces = enhancement.length;
 
-    const eMin = minVal ?? Math.min(...Array.from(enhancement));
-    const eMax = maxVal ?? Math.max(...Array.from(enhancement));
+    const eMin = minOf(enhancement);
+    const eMax = maxOf(enhancement);
     const range = Math.max(eMax - eMin, 1e-10);
 
     for (let f = 0; f < nFaces; f++) {
       const t = (enhancement[f] - eMin) / range;
-      const [r, g, b] = viridis(Math.max(0, Math.min(1, t)));
+      const rgb = viridis(Math.max(0, Math.min(1, t)));
+      const { r, g, b } = new THREE.Color().setRGB(...rgb, THREE.SRGBColorSpace);
       for (let v = 0; v < 3; v++) {
         colors.setXYZ(f * 3 + v, r, g, b);
       }
@@ -158,11 +199,13 @@ export class BEMViewport {
     colors.needsUpdate = true;
   }
 
-  setMaterial(key: string): void {
-    this.materialKey = key;
+  /** Back to the plain colour of the metal. */
+  clearField(): void {
     if (!this.meshObj) return;
+    this.meshObj.material = this.metalMaterial;
+    this.grid.visible = true;
     const colors = this.meshObj.geometry.getAttribute('color') as THREE.BufferAttribute;
-    const [cr, cg, cb] = MATERIAL_COLORS[key] ?? MATERIAL_COLORS.custom;
+    const [cr, cg, cb] = MATERIAL_COLORS[this.materialKey] ?? MATERIAL_COLORS.au;
     for (let i = 0; i < colors.count; i++) {
       colors.setXYZ(i, cr, cg, cb);
     }
@@ -177,15 +220,19 @@ export class BEMViewport {
 
   resetView(): void {
     const r = this.meshObj?.geometry.boundingSphere?.radius ?? 50;
-    const d = r * 3.5;
+    const d = r * 3.5 / Math.min(1, this.camera.aspect);
     this.camera.position.set(d * 0.7, d * 0.5, d * 0.7);
+    this.camera.near = r * 0.01;
+    this.camera.far = r * 100;
+    this.camera.updateProjectionMatrix();
     this.controls.target.set(0, 0, 0);
     this.controls.update();
   }
 
-  screenshot(): string {
+  /** The 3D canvas, just rendered so that its pixels can be copied. */
+  snapshot(): HTMLCanvasElement {
     this.renderer.render(this.scene, this.camera);
-    return this.renderer.domElement.toDataURL('image/png');
+    return this.renderer.domElement;
   }
 
   private resize(): void {
@@ -193,7 +240,12 @@ export class BEMViewport {
     if (!container) return;
     const w = container.clientWidth;
     const h = container.clientHeight;
-    this.renderer.setSize(w, h);
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    // Keep the framing and the user's orbit when the limiting dimension changes.
+    const ratio = Math.min(1, this.camera.aspect) / Math.min(1, w / h);
+    const target = this.controls.target;
+    this.camera.position.sub(target).multiplyScalar(ratio).add(target);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
