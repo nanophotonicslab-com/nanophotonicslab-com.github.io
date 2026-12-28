@@ -24,7 +24,7 @@ const materialOptions = Object.entries(MATERIALS).map(([key, m]) => ({ key, labe
     </div>
   </section>
 
-  <ModelInfo status="Beta">
+  <ModelInfo slug="materials">
     <dl>
       <dt>Model</dt>
       <dd>Tabulated refractive-index data <em>n(λ), k(λ)</em> interpolated in wavelength; ε = (n + ik)² with the e<sup>−iωt</sup> convention (Im ε &gt; 0 for loss). The Drude module evaluates ε(ω) = ε<sub>∞</sub> − ω<sub>p</sub>² / [ω(ω + iγ)] analytically. The inverse view plots 1/ε = (Re ε − i Im ε)/|ε|², whose negative imaginary part −Im(1/ε) is the energy-loss function — positive under the same convention, and peaked where Re ε = 0.</dd>

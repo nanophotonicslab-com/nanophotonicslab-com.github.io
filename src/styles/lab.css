@@ -1178,9 +1178,9 @@ select.field-input { cursor: pointer; }
   background: var(--bg-muted);
   color: var(--text-muted);
 }
-.widget-status--stable { background: var(--success-soft); color: var(--success); }
-.widget-status--beta { background: var(--warning-soft); color: var(--warning); }
-.widget-status--experimental { background: var(--danger-soft); color: var(--danger); }
+.widget-status--stable { background: var(--success-soft); color: var(--emerald-ink); }
+.widget-status--beta { background: var(--warning-soft); color: var(--warning-ink); }
+.widget-status--experimental { background: var(--danger-soft); color: var(--danger-ink); }
 .widget-cta {
   font-size: 0.9375rem;
   font-weight: 600;

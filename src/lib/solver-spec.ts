@@ -171,7 +171,6 @@ export interface SolverMeta {
   code: string;
   title: string;
   blurb: string;
-  status: 'Stable' | 'Beta' | 'Experimental';
   version: string;
   updated: string;
 }

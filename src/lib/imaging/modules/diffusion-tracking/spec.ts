@@ -86,7 +86,6 @@ export const diffusionTracking: Solver = {
     code: 'IMG1',
     title: 'Diffusion and Tracking',
     blurb: 'Brownian particles imaged through a fluorescence microscope — with ground truth.',
-    status: 'Experimental',
     version: '0.2.0',
     updated: '2026-07-29',
   },

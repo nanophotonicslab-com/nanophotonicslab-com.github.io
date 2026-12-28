@@ -8,7 +8,7 @@ import {
 const spec: Solver = {
   meta: {
     lab: 'test', id: 'demo', code: 'T1', title: 'Demo', blurb: '',
-    status: 'Beta', version: '0.1.0', updated: '2026-07-28',
+    version: '0.1.0', updated: '2026-07-28',
   },
   docs: { model: '', assumptions: [], validity: '', limitations: [], references: [] },
   groups: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
