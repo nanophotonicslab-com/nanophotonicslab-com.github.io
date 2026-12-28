@@ -32,9 +32,9 @@ const methods = [
   },
   {
     name: 'BEM (Boundary Element Method)',
-    geometry: 'Arbitrary 3D shapes',
+    geometry: 'Spheres and nanorods',
     physics: 'Full-wave retarded solution via surface integral equations. Raviart-Thomas basis on triangular mesh.',
-    bestFor: 'Arbitrary particle shapes, near-field maps, when Mie/quasistatic are insufficient.',
+    bestFor: 'Near-field maps and retarded spectra on a triangulated surface, when Mie/quasistatic are insufficient.',
     failsWhen: 'Very large particles (mesh resolution limited by browser memory). Periodic structures, substrates.',
     cost: 'Seconds to minutes (in-browser via Pyodide)',
     tool: { label: 'BEM Solver', href: `${base}lab/bem-solver/` },

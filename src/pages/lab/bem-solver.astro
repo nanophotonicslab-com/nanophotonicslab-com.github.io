@@ -34,11 +34,11 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
       <dt>Assumptions</dt>
       <dd>Piecewise-homogeneous media (sharp interfaces), local and isotropic dielectric response, no spatial dispersion.</dd>
       <dt>Validity</dt>
-      <dd>Applicable to arbitrary particle shapes and sizes. Accuracy depends on mesh quality — finer meshes improve convergence but increase computation time (runs in-browser via Pyodide).</dd>
+      <dd>The formulation holds for any closed particle; this page meshes spheres and nanorods. Accuracy depends on the mesh: finer ones converge but take longer. For a sphere, the <a href={`${import.meta.env.BASE_URL}lab/mie-scattering/`}>Mie calculator</a> is exact and immediate.</dd>
       <dt>Limitations</dt>
-      <dd>Browser memory limits mesh resolution (~1000 triangles practical). No periodic boundaries, no substrate, no non-local corrections. First load downloads ~35 MB (Pyodide + dependencies).</dd>
+      <dd>Browser memory limits mesh resolution (~1000 triangles practical). The plane wave travels along the axis of the nanorod, so its longitudinal plasmon is not excited, and the nanorod mesh is at present too large to be solved in the browser. No periodic boundaries, no substrate, no non-local corrections. First load downloads ~35 MB (Pyodide + dependencies).</dd>
       <dt>References</dt>
-      <dd>F. J. García de Abajo &amp; A. Howie, Phys. Rev. B <strong>65</strong>, 115418 (2002); U. Hohenester &amp; A. Trügler, Comp. Phys. Comm. <strong>183</strong>, 370 (2012).</dd>
+      <dd>U. Hohenester, N. Reichelt &amp; G. Unger, Comput. Phys. Commun. <strong>276</strong>, 108337 (2022).</dd>
     </dl>
   </ModelInfo>
 
@@ -72,12 +72,13 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
           </div>
           <div class="param">
             <div class="param-header">
-              <label>Mesh density</label>
+              <label for="subdivisions-input">Mesh density</label>
               <select id="subdivisions-input" class="param-select">
-                <option value="1" selected>Low (80 faces) — fast</option>
-                <option value="2">Medium (320 faces) — slow</option>
+                <option value="1" selected>Low — fast</option>
+                <option value="2">Medium — slow</option>
               </select>
             </div>
+            <p class="mesh-info" id="mesh-info" role="status"></p>
           </div>
 
           <h3>Material</h3>
@@ -124,7 +125,7 @@ const bemPresets: { label: string; values: Record<string, string | number> }[] =
             <button id="cancel-btn" class="btn btn--outline cancel-btn" style="display:none">Stop</button>
           </div>
 
-          <div class="progress-bar">
+          <div class="progress-bar" role="progressbar" aria-label="Solver progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="progress-fill" id="progress-fill"></div>
           </div>
           <p class="progress-text" id="progress-text">Loading solver...</p>
@@ -174,6 +175,8 @@ initPermalinks({
   eps: 'eps-medium-input',
   wl_min: 'wl-min-input',
   wl_max: 'wl-max-input',
+  n: 'wl-npoints-input',
+  mesh: 'subdivisions-input',
 });
 </script>
 </Layout>
@@ -229,6 +232,18 @@ initPermalinks({
   .progress-text {
     font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;
     min-height: 1.2em;
+  }
+
+  .mesh-info {
+    font-size: 0.75rem; color: var(--text-soft); margin-top: 4px; line-height: 1.5;
+  }
+  .mesh-info[data-verdict='slow'],
+  .mesh-info[data-verdict='too-large'] {
+    padding: var(--space-sm); border-radius: var(--radius-sm);
+    background: var(--warning-soft); color: var(--warning-ink);
+  }
+  .mesh-info[data-verdict='too-large'] {
+    background: var(--danger-soft); color: var(--danger-ink);
   }
 
   /* Viewport */

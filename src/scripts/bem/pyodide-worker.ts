@@ -40,9 +40,11 @@ async function init() {
 
     post({ type: 'init-progress', stage: 'Installing trimesh...', pct: 0.6 });
 
+    // Pinned: the default tessellation of its primitives sets the size of the mesh.
+
     await pyodide.runPythonAsync(`
 import micropip
-await micropip.install('trimesh', deps=False)
+await micropip.install('trimesh==5.2.6', deps=False)
     `);
 
     post({ type: 'init-progress', stage: 'Installing nplab-bem...', pct: 0.8 });

@@ -26,8 +26,16 @@ export class PyodideBridge {
   private worker: Worker | null = null;
   private onInitProgress: InitProgressFn = () => {};
   private onSolveProgress: SolveProgressFn = () => {};
-  private pendingResolve: ((value: any) => void) | null = null;
-  private pendingReject: ((reason: any) => void) | null = null;
+  /** The worker is serial and answers every request exactly once, so replies match in order. */
+  private pending: { resolve: (value: any) => void; reject: (reason: Error) => void }[] = [];
+
+  private request<T>(message: object): Promise<T> {
+    if (!this.worker) throw new Error('Worker not initialized');
+    return new Promise<T>((resolve, reject) => {
+      this.pending.push({ resolve, reject });
+      this.worker!.postMessage(message);
+    });
+  }
 
   async init(onProgress: InitProgressFn): Promise<void> {
     this.onInitProgress = onProgress;
@@ -40,47 +48,26 @@ export class PyodideBridge {
 
     this.worker.onmessage = (e: MessageEvent) => this.handleMessage(e.data);
 
-    return new Promise<void>((resolve, reject) => {
-      this.pendingResolve = resolve;
-      this.pendingReject = reject;
-      this.worker!.postMessage({ type: 'init' });
-    });
+    return this.request<void>({ type: 'init' });
   }
 
   async solveSpectrum(params: SolveParams, onProgress: SolveProgressFn): Promise<SolveResult> {
-    if (!this.worker) throw new Error('Worker not initialized');
     this.onSolveProgress = onProgress;
-
-    return new Promise<SolveResult>((resolve, reject) => {
-      this.pendingResolve = resolve;
-      this.pendingReject = reject;
-      this.worker!.postMessage({ type: 'solve-spectrum', params });
-    });
+    return this.request<SolveResult>({ type: 'solve-spectrum', params });
   }
 
   async generateMesh(params: SolveParams): Promise<MeshData> {
-    if (!this.worker) throw new Error('Worker not initialized');
-
-    return new Promise<MeshData>((resolve, reject) => {
-      this.pendingResolve = resolve;
-      this.pendingReject = reject;
-      this.worker!.postMessage({ type: 'generate-mesh', params });
-    });
+    return this.request<MeshData>({ type: 'generate-mesh', params });
   }
 
   async surfaceFields(wavelength: number): Promise<Float64Array> {
-    if (!this.worker) throw new Error('Worker not initialized');
-
-    return new Promise<Float64Array>((resolve, reject) => {
-      this.pendingResolve = resolve;
-      this.pendingReject = reject;
-      this.worker!.postMessage({ type: 'surface-fields', wavelength });
-    });
+    return this.request<Float64Array>({ type: 'surface-fields', wavelength });
   }
 
   terminate(): void {
     this.worker?.terminate();
     this.worker = null;
+    this.pending = [];
   }
 
   private handleMessage(msg: any): void {
@@ -89,31 +76,25 @@ export class PyodideBridge {
         this.onInitProgress(msg.stage, msg.pct);
         break;
       case 'init-done':
-        this.pendingResolve?.(undefined);
-        this.pendingResolve = null;
+        this.pending.shift()?.resolve(undefined);
         break;
       case 'init-error':
-        this.pendingReject?.(new Error(msg.error));
-        this.pendingReject = null;
+        this.pending.shift()?.reject(new Error(msg.error));
         break;
       case 'solve-progress':
         this.onSolveProgress(msg.index, msg.total, msg.wavelength, msg.ext, msg.sca, msg.abs);
         break;
       case 'mesh-result':
-        this.pendingResolve?.(msg.mesh);
-        this.pendingResolve = null;
+        this.pending.shift()?.resolve(msg.mesh);
         break;
       case 'solve-result':
-        this.pendingResolve?.(msg);
-        this.pendingResolve = null;
+        this.pending.shift()?.resolve(msg);
         break;
       case 'surface-fields-result':
-        this.pendingResolve?.(msg.enhancement);
-        this.pendingResolve = null;
+        this.pending.shift()?.resolve(msg.enhancement);
         break;
       case 'solve-error':
-        this.pendingReject?.(new Error(msg.error));
-        this.pendingReject = null;
+        this.pending.shift()?.reject(new Error(msg.error));
         break;
     }
   }

@@ -6,6 +6,7 @@ import { PyodideBridge, type SolveParams } from './pyodide-bridge';
 import { BEMViewport } from './viewport';
 import { drawColorbar } from './colormap';
 import { chartTheme } from '../../lib/chart-theme';
+import { meshCost, progressMessage, type MeshCost } from './progress';
 
 export async function initBEMSolver() {
   const state = new StateManager(DEFAULT_STATE);
@@ -16,6 +17,7 @@ export async function initBEMSolver() {
   const el = (id: string) => document.getElementById(id)!;
   const progressBar = el('progress-fill') as HTMLElement;
   const progressText = el('progress-text') as HTMLElement;
+  const meshInfo = el('mesh-info') as HTMLElement;
   const statusText = el('status-text') as HTMLElement;
   const solveBtn = el('solve-btn') as HTMLButtonElement;
   const cancelBtn = el('cancel-btn') as HTMLButtonElement;
@@ -25,11 +27,30 @@ export async function initBEMSolver() {
   // --- Initialize 3D viewport ---
   viewport = new BEMViewport(viewportContainer);
 
+  // --- Mesh size: always the faces of the mesh that was built, never a nominal count ---
+  let cost: MeshCost | null = null;
+  let heavyMeshAccepted = false;
+
+  function showMeshCost(next: MeshCost) {
+    cost = next;
+    meshInfo.textContent = next.message;
+    meshInfo.dataset.verdict = next.verdict;
+    updateSolveBtn();
+  }
+
+  function updateSolveBtn() {
+    const { status } = state.get('solver');
+    solveBtn.disabled = status === 'loading' || status === 'solving' || cost?.verdict === 'too-large';
+    solveBtn.textContent = cost?.verdict === 'slow' && !heavyMeshAccepted ? 'Solve anyway' : 'Solve';
+  }
+
   // --- State → UI bindings ---
   state.subscribe('solver', (s) => {
     progressBar.style.width = `${s.progress * 100}%`;
+    progressBar.parentElement!.setAttribute('aria-valuenow', String(Math.round(s.progress * 100)));
+    progressBar.parentElement!.setAttribute('aria-valuetext', s.message || (s.status === 'done' ? 'Done' : 'Ready'));
     progressText.textContent = s.message;
-    solveBtn.disabled = s.status === 'loading' || s.status === 'solving';
+    updateSolveBtn();
     cancelBtn.style.display = s.status === 'solving' ? '' : 'none';
 
     if (s.status === 'idle') statusText.textContent = 'Ready';
@@ -43,6 +64,7 @@ export async function initBEMSolver() {
     if (r.mesh && viewport) {
       viewport.setMesh(r.mesh.vertices, r.mesh.faces, r.mesh.nFaces, r.mesh.nVertices);
     }
+    if (r.mesh) showMeshCost(meshCost(r.mesh.nFaces));
     if (r.enhancement && viewport) {
       const enh = r.enhancement;
       const min = Math.min(...Array.from(enh));
@@ -55,9 +77,9 @@ export async function initBEMSolver() {
       updateSummary(r.spectra, r.enhancement);
     }
     if (r.timing !== null) {
-      const meshInfo = r.mesh ? `${r.mesh.nFaces} faces` : '';
+      const faces = r.mesh ? `${r.mesh.nFaces} faces` : '';
       const nLam = r.spectra?.wavelengths.length ?? 0;
-      statusText.textContent = `${meshInfo} | ${nLam}λ in ${r.timing.toFixed(1)}s`;
+      statusText.textContent = `${faces} | ${nLam}λ in ${r.timing.toFixed(1)}s`;
     }
   });
 
@@ -164,9 +186,11 @@ export async function initBEMSolver() {
   // --- Regenerate mesh when geometry changes ---
   let meshDebounce: ReturnType<typeof setTimeout> | null = null;
   state.subscribe('geometry', () => {
+    heavyMeshAccepted = false;
     if (meshDebounce) clearTimeout(meshDebounce);
     meshDebounce = setTimeout(async () => {
-      if (state.get('solver').status === 'loading') return;
+      const { status } = state.get('solver');
+      if (status === 'loading' || status === 'solving') return;
       try {
         const mesh = await bridge.generateMesh(readParams());
         state.set('results', { mesh, enhancement: null });
@@ -175,7 +199,8 @@ export async function initBEMSolver() {
   });
 
   // --- Solve / Cancel buttons ---
-  solveBtn.addEventListener('click', () => solve());
+  // What the button read when clicked is what the user agreed to.
+  solveBtn.addEventListener('click', () => solve(cost?.verdict === 'slow'));
   cancelBtn.addEventListener('click', async () => {
     bridge.terminate();
     state.set('solver', { status: 'loading', progress: 0, message: 'Restarting solver...' });
@@ -217,12 +242,29 @@ export async function initBEMSolver() {
   }
 
   // --- Solve ---
-  async function solve() {
+  async function solve(confirmed: boolean) {
     const params = readParams();
-    const t0 = performance.now();
 
+    // Build this very mesh first: the preview may still show the previous geometry.
+    if (meshDebounce) clearTimeout(meshDebounce);
+    state.set('solver', { status: 'loading', progress: 0, message: 'Building the mesh...' });
+    try {
+      state.set('results', { mesh: await bridge.generateMesh(params), enhancement: null });
+    } catch (err: any) {
+      state.set('solver', { status: 'error', progress: 0, message: err.message });
+      return;
+    }
+    // A heavy mesh needs a second click, on a button that now reads "Solve anyway".
+    const needsConsent = cost?.verdict === 'slow' && !heavyMeshAccepted && !confirmed;
+    if (cost?.verdict === 'too-large' || needsConsent) {
+      state.set('solver', { status: 'idle', progress: 0, message: 'Not started: see the mesh size.' });
+      return;
+    }
+    heavyMeshAccepted = true;
+
+    const t0 = performance.now();
     const nLam = params.wavelengths.length;
-    state.set('solver', { status: 'solving', progress: 0, message: `Solving 0/${nLam} wavelengths...` });
+    state.set('solver', { status: 'solving', progress: 0, message: `Wavelength 0/${nLam}, estimating the time left...` });
     state.set('results', { spectra: null, enhancement: null, selectedWavelength: null, timing: null });
 
     // Incremental spectrum — grows point by point
@@ -237,7 +279,7 @@ export async function initBEMSolver() {
       const result = await bridge.solveSpectrum(params, (i, n, lam, ext, sca, abs) => {
         state.set('solver', {
           progress: i / n,
-          message: `Wavelength ${i}/${n} (${lam.toFixed(0)}nm)`,
+          message: progressMessage(i, n, lam, (performance.now() - t0) / 1000),
         });
         // Update spectrum incrementally
         partialSpectra.wavelengths.push(lam);
