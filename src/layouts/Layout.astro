@@ -9,6 +9,7 @@ interface Props {
   title: string;
   description?: string;
   noindex?: boolean;
+  privatePreview?: boolean;
 }
 
 const { title, description = 'Interactive browser-based tools for nanophotonics, optical scattering, plasmonics, electron microscopy, wave optics and ultrafast laser calculations.', noindex = false } = Astro.props;
@@ -18,10 +19,11 @@ const siteTitle = title === 'Home'
 const siteOrigin = Astro.site?.href ?? 'https://nanophotonicslab.com';
 const canonicalURL = new URL(Astro.url.pathname, siteOrigin);
 const path = Astro.url.pathname;
+const offlineMap = Astro.props.privatePreview === true;
 
 // JSON-LD: Organization on homepage, WebApplication on /lab/* tool pages
 const isHome = path === '/' || path === '';
-const isLabTool = path.startsWith('/lab/') && path !== '/lab/' && path !== '/lab';
+const isLabTool = !offlineMap && path.startsWith('/lab/') && path !== '/lab/' && path !== '/lab';
 
 const authors = [
   { '@type': 'Person', name: 'Dr. Álvaro Rodríguez Echarri', url: 'https://scholar.google.com/citations?user=Q_EZls8AAAAJ' },
@@ -56,9 +58,11 @@ const jsonLd = isHome
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    {!offlineMap && <>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    </>}
     <link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL}favicon.svg`} />
     <link rel="icon" type="image/x-icon" href={`${import.meta.env.BASE_URL}favicon.ico`} />
     <link rel="apple-touch-icon" href={`${import.meta.env.BASE_URL}icon-192.png`} />
@@ -98,7 +102,7 @@ const jsonLd = isHome
 
     </style>
     {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
-    {import.meta.env.PUBLIC_UMAMI_ID && (
+    {!offlineMap && import.meta.env.PUBLIC_UMAMI_ID && (
       <script
         defer
         src="https://cloud.umami.is/script.js"
@@ -115,12 +119,12 @@ const jsonLd = isHome
   </head>
   <body>
     <Navbar />
-    <LabToolsBar />
+    {!offlineMap && <LabToolsBar />}
     <main>
       <slot />
     </main>
     <Footer />
-    <FeedbackButton />
+    {!offlineMap && <FeedbackButton />}
     <script>
       // Every Lab tool reads its permalink once, on load. Following a second
       // permalink for the same tool from an already-open page therefore changed
@@ -130,7 +134,7 @@ const jsonLd = isHome
       import { reloadOnPermalinkChange } from '../lib/permalink-hash';
       if (location.pathname.startsWith('/lab/')) reloadOnPermalinkChange();
     </script>
-    <script is:inline>
+    {!offlineMap && <script is:inline>
       if ('serviceWorker' in navigator) {
         const isLocal = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
         if (isLocal) {
@@ -147,6 +151,6 @@ const jsonLd = isHome
           navigator.serviceWorker.register('/sw.js').catch(() => {});
         }
       }
-    </script>
+    </script>}
   </body>
 </html>

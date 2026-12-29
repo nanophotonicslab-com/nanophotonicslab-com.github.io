@@ -664,6 +664,10 @@ const miePresets = [
               <span class="thermal-lambda-unit">GW/m&sup2;</span>
             </div>
           </div>
+          <p id="thermal-status" role="status" hidden></p>
+          <div id="thermal-phase" hidden>
+            <label><input id="thermal-ideal" type="checkbox" autocomplete="off" /> Show idealized constant-property calculation only (ignore phase changes)</label>
+          </div>
           <div class="chart-wrap" id="chart-wrap">
             <canvas id="mie-chart" aria-label="Mie scattering cross-section spectrum"></canvas>
             <canvas id="chart-overlay" aria-hidden="true"></canvas>
@@ -675,6 +679,7 @@ const miePresets = [
             </div>
             <div class="chart-tooltip" id="chart-tooltip"></div>
           </div>
+
           <div class="thermal-result-footer" id="thermal-result-footer" style="display:none">
             <label for="thermal-rmax">max r</label>
             <input type="number" class="param-number param-number--sm" id="thermal-rmax" step="5" min="1">
@@ -959,6 +964,15 @@ initPermalinks({
   :global(.dipole-fig-label) { font-size: 0.7rem; font-weight: 700; color: var(--text-soft); margin: 0.6rem 0 0.35rem; }
   @media (max-width: 640px) {
     .material-import-dialog__grid { grid-template-columns: 1fr; }
+    .widget-column--results { width: 100%; }
+    #view-tabs { width: 100%; flex-wrap: wrap; border-radius: var(--radius-md); }
+    #view-tabs .plot-tab { flex: 1 0 5rem; }
+    .thermal-lambda-control { max-width: 100%; flex-wrap: wrap; }
+  }
+  @media (width <= 440px) {
+    :global(.lab-bar .lab-bar__cat-btn) { padding-inline: 0.15rem; gap: 0.12rem; font-size: 0.7rem; }
+    :global(.lab-bar .lab-bar__sep) { display: none; }
+    :global(.lab-bar__inner:focus-within:has(input:focus) .lab-bar__cat) { display: none; }
   }
   .notes-card h4,
   .references h4 { font-size: 0.875rem; margin-bottom: var(--space-sm); }
@@ -1065,6 +1079,7 @@ initPermalinks({
     type ImportAxisMode, type ImportValueMode, type RawOpticalRow, type ParsedOpticalFile,
   } from '../../lib/optical-file';
   import { setupRIISearch, type RIISearchHandle } from '../../lib/material-picker';
+  import { electronLayer, outsideAmbientWater, readLayer, storeLayer, thermalKeys, validThermalValue, type ThermalLayer } from '../../lib/mie-thermal';
   import { computeElectronSphereSpectrum, type ElectronSpectrum } from '../../lib/electron-sphere';
   import {
     computeMie, computeMieMultiShell, computeSphereCoeffs, computeShellCoeffsAtLambda,
@@ -2425,13 +2440,8 @@ initPermalinks({
   thermalRangeMax.addEventListener('change', applyThermalRange);
 
   // Default thermal properties per material (κ W/mK, g 10¹⁶ W/m³K, G MW/m²K).
-  // `metal` means "this layer has an electron bath you may specify", i.e. the g
-  // box is live. A custom slot qualifies now that it can be typed as a metal
-  // (ε = −4.42 + 0.73i and the like): with the box disabled, tlVal read the
-  // fixed "0", isMetal (g > 0 && Im ε > 0.2) could never be true, and the
-  // two-temperature channel was unreachable however the slot was filled. g
-  // still defaults to 0, so nothing changes until a value is entered.
-  const THERMAL_MAT: Record<string, { kappa: number; g: number; G: number; metal: boolean }> = {
+  // metal enables the electron bath control. Custom materials opt in with g > 0.
+  const THERMAL_MAT: Record<string, ThermalLayer> = {
     au:    { kappa: 314, g: 3,  G: 105, metal: true },
     ag:    { kappa: 429, g: 2.8, G: 100, metal: true },
     al:    { kappa: 237, g: 30, G: 753, metal: true },
@@ -2442,6 +2452,7 @@ initPermalinks({
     file:  { kappa: 1.0, g: 0,  G: 100, metal: false },
     rii:   { kappa: 1.0, g: 0,  G: 100, metal: false },
   };
+  const layerDefaults = (mat: string) => THERMAL_MAT[mat] ?? THERMAL_MAT.file;
   function thermalLayerMaterials(): string[] {
     if (geometry === 'coreshell') {
       return [
@@ -2456,7 +2467,7 @@ initPermalinks({
   let thermalSplitCache: { sig: string; split: number[] | null } | null = null;   // memoised per-shell field split
   interface ThermalExport {
     xArr: Float64Array; series: PlotSeries[]; bands: { x0: number; x1: number; color: string; label?: string }[];
-    Te: Float64Array; Tl: Float64Array; Tw: Float64Array; T0c: number;
+    idealized: boolean; Te: Float64Array; Tl: Float64Array; Tw: Float64Array; T0c: number;
     params: { lambdaNm: number; I0gw: number; kappaMed: number; nHost: number; mats: string[]; radiiNm: number[]; kappa: number[]; gEl: number[]; Gtbc: number[]; Cabs: number; Pabs: number };
   }
   let thermalExport: ThermalExport | null = null;   // last thermal profile, for PNG/CSV export
@@ -2466,7 +2477,7 @@ initPermalinks({
     if (sig === thermalLayerSig) return;   // only rebuild when the layer stack changes
     thermalLayerSig = sig;
     thermalLayersEl.innerHTML = mats.map((mat, i) => {
-      const d = THERMAL_MAT[mat] ?? THERMAL_MAT.custom;
+      const d = layerDefaults(mat);
       const color = MAT_COLORS[mat] ?? '#CBD5E1';
       const isOuter = i === mats.length - 1;
       const name = mats.length === 1 ? 'Particle' : i === 0 ? 'Core' : isOuter ? 'Outer shell' : `Shell ${i}`;
@@ -2536,6 +2547,7 @@ initPermalinks({
   function applyThermalPreset(key: string) {
     const p = THERMAL_PRESETS[key];
     if (!p) return;
+    thermalIdeal.checked = false;
     activeThermalPreset = key;        // highlight this figure button
     applyingThermalPreset = true;     // keep it highlighted through the internal re-renders
     radiusOrderNormalizing = true;   // honour the paper's sub-5-nm shells / small gaps
@@ -2586,6 +2598,10 @@ initPermalinks({
     }
     // The rebuild happens in a deferred rAF; override the heat-transport values after it.
     requestAnimationFrame(() => {
+      // An intermediate render can still have the previous sweep and clamp λ to its edge.
+      thermalLambdaNm = p.lambda;
+      thermalLambdaSlider.value = thermalLambdaNum.value = fmtLambda(p.lambda);
+      thermalRmax.value = '';
       applyThermalLayerParams(p.metal);
       render();
       applyingThermalPreset = false;
@@ -4110,7 +4126,23 @@ initPermalinks({
     }
   }
 
+  const thermalPhase = document.getElementById('thermal-phase')!;
+  const thermalIdeal = document.getElementById('thermal-ideal') as HTMLInputElement;
+  thermalIdeal.addEventListener('change', renderIfThermal);
+  const thermalStatus = document.getElementById('thermal-status')!;
+  const thermalDownloads = document.querySelectorAll<HTMLButtonElement>('#dl-csv, #dl-png');
+  function rejectThermal(reason: string) {
+    canvas.getContext('2d')!.clearRect(0, 0, canvas.width, canvas.height);
+    thermalSpectrumCanvas.getContext('2d')!.clearRect(0, 0, thermalSpectrumCanvas.width, thermalSpectrumCanvas.height);
+    thermalStatus.textContent = 'Temperature unavailable. ' + reason;
+    thermalStatus.hidden = false;
+    thermalDownloads.forEach(btn => btn.disabled = true);
+  }
+
   function render() {
+    thermalPhase.hidden = true;
+    thermalStatus.hidden = true;
+    thermalDownloads.forEach(btn => btn.disabled = false);
     if (!data) return;
     updateExcitationUI();
     updateElectronSignalAvailability();
@@ -4485,9 +4517,9 @@ initPermalinks({
     return Er[0] * Er[0] + Er[1] * Er[1] + Eth[0] * Eth[0] + Eth[1] * Eth[1] + Eph[0] * Eph[0] + Eph[1] * Eph[1];
   }
 
-  // Per-layer absorbed-power weights (∫Im(ε)|E|²), normalised over metal layers;
-  // 0 for non-metal layers. Returns null on any numerical failure.
-  function perShellAbsorbedSplit(lam0nm: number, nHost: number, radiiNm: number[], idx: Cx[], metalMask: boolean[], nr = 18, ntheta = 36): number[] | null {
+  // Per-layer absorbed-power weights (∫Im(ε)|E|²), normalised over absorbing layers;
+  // 0 for transparent layers. Returns null on any numerical failure.
+  function perShellAbsorbedSplit(lam0nm: number, nHost: number, radiiNm: number[], idx: Cx[], absorbingMask: boolean[], nr = 18, ntheta = 36): number[] | null {
     try {
       const L = radiiNm.length;
       const co = fieldCoefficients(lam0nm, nHost, radiiNm, idx);
@@ -4498,7 +4530,7 @@ initPermalinks({
       const trapz = (y: number[], x: number[]) => { let s = 0; for (let i = 1; i < y.length; i++) s += (x[i] - x[i - 1]) * (y[i] + y[i - 1]) / 2; return s; };
       const P = new Array<number>(L).fill(0);
       for (let l = 0; l < L; l++) {
-        if (!metalMask[l]) continue;
+        if (!absorbingMask[l]) continue;
         const r0 = innerR[l], rs: number[] = [];
         for (let i = 0; i < nr; i++) rs.push(r0 + (radiiNm[l] - r0) * (i + 1) / nr);
         const rad = new Array<number>(ntheta);
@@ -4516,6 +4548,8 @@ initPermalinks({
 
   function renderThermal() {
     chartXforms = null;
+    thermalExport = null;
+    clearOverlay();
     rebuildThermalLayers();
     // sync the slider range to the current spectrum sweep so the marker stays on it
     if (data && data.lambda.length) {
@@ -4532,9 +4566,24 @@ initPermalinks({
       }
     }
     const lambdaNm = Number.isFinite(thermalLambdaNm) ? thermalLambdaNm : 550;
-    const I0 = Math.max(0, parseFloat(thermalI0Num.value) || 0) * 1e9;        // GW/m² → W/m²
-    const T0c = Number.isFinite(parseFloat(thermalT0Input.value)) ? parseFloat(thermalT0Input.value) : 25;
-    const kappaMed = Math.max(1e-6, parseFloat(thermalKappaMed.value) || 0.6); // W/m/K
+    const I0 = thermalI0Num.valueAsNumber * 1e9;
+    const T0c = thermalT0Input.valueAsNumber;
+    const kappaMed = thermalKappaMed.valueAsNumber;
+    if (![I0, T0c, kappaMed].every(Number.isFinite) || I0 < 0 || T0c <= -273.15 || kappaMed <= 0)
+      return rejectThermal('Use I₀ ≥ 0, T₀ above absolute zero and a conducting host (κ > 0). Vacuum has no conductive steady state.');
+
+    // Do not turn missing data or a clamped optical endpoint into a heat source.
+    const slots = [{ mat: materialSelect.value, src: mainSource }];
+    if (geometry === 'coreshell') {
+      slots.push({ mat: coreMaterialSelect.value, src: coreSource },
+        ...extraShells.map(sh => ({ mat: sh.material.value, src: sh.source })));
+    }
+    for (const { mat, src } of slots) {
+      if (mat === 'drude' || mat === 'custom') continue;
+      const table = mat === 'file' || mat === 'rii' ? (src.kind === mat ? src.data : null) : MATERIALS[mat]?.data;
+      if (!table?.length || lambdaNm < table[0][0] * 1000 || lambdaNm > table[table.length - 1][0] * 1000)
+        return rejectThermal('Select a wavelength covered by all optical datasets.');
+    }
 
     // Layer stack (core → outer), sorted by outer radius, paired with materials.
     let mats: string[], dielFns: ((l: number) => [number, number])[], radiiNm: number[];
@@ -4555,36 +4604,40 @@ initPermalinks({
       ? computeShellCoeffsAtLambda(buildLayers(), nhParam.value, lambdaNm)
       : computeSphereCoeffs(getDielectric, rParam.value, nhParam.value, lambdaNm);
     const k0 = 2 * Math.PI * nhParam.value / (lambdaNm * 1e-9);   // 1/m
-    const Cabs = cabsFromCoeffs(coeffs, k0);                       // m²
-    const Pabs = Cabs * I0;                                        // W
-
     // Per-layer geometry and (user-defined) thermal properties, SI units.
     const rOut = radiiNm.map(rn => rn * 1e-9);
     const rIn = rOut.map((_, i) => i === 0 ? 0 : rOut[i - 1]);
     const Vol = rOut.map((ro, i) => 4 / 3 * Math.PI * (ro ** 3 - rIn[i] ** 3));
-    const ImEps = dielFns.map(f => { const [n, kk] = f(lambdaNm); return Math.max(0, 2 * n * kk); });
-    const kappa = radiiNm.map((_, i) => Math.max(1e-6, tlVal(i, 'kappa', 1)));
-    const gEl = radiiNm.map((_, i) => Math.max(0, tlVal(i, 'g', 0)) * 1e16);
-    const Gtbc = radiiNm.map((_, i) => Math.max(1, tlVal(i, 'G', 100)) * 1e6);
-    const isMetal = radiiNm.map((_, i) => gEl[i] > 0 && ImEps[i] > 0.2);
+    const indices = dielFns.map(f => f(lambdaNm));
+    const ImEps = indices.map(([n, k]) => 2 * n * k);
+    if (indices.some(([n, k]) => n < 0 || k < 0) || ImEps.some(v => !Number.isFinite(v) || v < 0)
+      || Vol.some(v => !Number.isFinite(v) || v <= 0))
+      return rejectThermal('Use passive optical constants and strictly increasing positive radii.');
+    if (mats.some((_, i) => thermalKeys.some(key => !validThermalValue(key, tlVal(i, key, NaN)))))
+      return rejectThermal('Use κ ≥ 0.01, g ≥ 0 and G ≥ 1 in the displayed units.');
+    const kappa = mats.map((_, i) => tlVal(i, 'kappa', NaN));
+    const gEl = mats.map((_, i) => tlVal(i, 'g', NaN) * 1e16);
+    const Gtbc = mats.map((_, i) => tlVal(i, 'G', NaN) * 1e6);
+    const isMetal = mats.map((mat, i) => electronLayer(layerDefaults(mat).metal, gEl[i], ImEps[i]));
+    const absorbing = ImEps.map(v => v > 0);
+    // Exact transparency overrides cancellation noise in extinction minus scattering.
+    const Cabs = absorbing.some(Boolean) ? cabsFromCoeffs(coeffs, k0) : 0;
+    const Pabs = Cabs * I0;
+    if (!Number.isFinite(Pabs) || (absorbing.some(Boolean) && !(Cabs > 0)))
+      return rejectThermal('Could not resolve a positive absorption cross-section.');
 
-    // Absorbed power per layer. For layered particles use the true internal-field
-    // integral ∫Im(ε)|E|² (continuity-matching solver) so the nano-oven cascade
-    // is captured; fall back to the Im(ε)·V proxy if the field solve fails or for
-    // a homogeneous sphere. Normalised to the total σ_abs.
-    let wsum = 0; for (let i = 0; i < L; i++) wsum += ImEps[i] * Vol[i];
+    // All absorbing layers contribute, including those without an electron bath.
     let split: number[] | null = null;
-    if (geometry === 'coreshell' && L >= 2 && isMetal.some(Boolean)) {
-      const idxC: Cx[] = dielFns.map(f => { const [n, kk] = f(lambdaNm); return [n, kk] as Cx; });
+    if (L >= 2 && Pabs > 0) {
+      const idxC: Cx[] = indices;
       // the split depends only on λ/host/radii/indices — memoise so I₀/T₀/κ edits stay instant
       const sig = lambdaNm + '|' + nhParam.value + '|' + radiiNm.join(',') + '|' +
-        idxC.map(c => c[0].toFixed(5) + '_' + c[1].toFixed(5)).join(';') + '|' + isMetal.join(',');
+        JSON.stringify(idxC);
       if (thermalSplitCache && thermalSplitCache.sig === sig) split = thermalSplitCache.split;
-      else { split = perShellAbsorbedSplit(lambdaNm, nhParam.value, radiiNm, idxC, isMetal); thermalSplitCache = { sig, split }; }
+      else { split = perShellAbsorbedSplit(lambdaNm, nhParam.value, radiiNm, idxC, absorbing); thermalSplitCache = { sig, split }; }
+      if (!split) return rejectThermal('Could not resolve the absorbed power per layer.');
     }
-    const Pn = radiiNm.map((_, i) => split ? Pabs * split[i]
-      : wsum > 0 ? Pabs * (ImEps[i] * Vol[i]) / wsum
-      : (i === L - 1 ? Pabs : 0));
+    const Pn = split ? split.map(f => Pabs * f) : radiiNm.map(() => Pabs);
     const fluxAt: number[] = []; { let acc = 0; for (let i = 0; i < L; i++) { acc += Pn[i]; fluxAt.push(acc); } }
 
     // Per-layer surface temperatures (°C): tOut/tInn are the lattice temperatures
@@ -4661,6 +4714,7 @@ initPermalinks({
         let maxd = 0; for (let j = 0; j < N; j++) maxd = Math.max(maxd, Math.abs(newTe[j] - Te[j]));
         Te = newTe;
         if (maxd < 1e-7) break;
+        if (iter === 79) return null;
       }
       return {
         Te: Array.from({ length: N }, (_, j) => X[ix(j, 0)]),
@@ -4672,9 +4726,10 @@ initPermalinks({
 
     // Nano-oven topology: dielectric core, strictly alternating dielectric/metal,
     // outermost layer metal — only then is the coupled solve well-posed.
-    const isNanoOven = L >= 2 && !isMetal[0] && isMetal[L - 1] && isMetal.every((m, i) => m === (i % 2 === 1));
+    const isNanoOven = L >= 2 && absorbing.every((a, i) => !a || isMetal[i]) && !isMetal[0] && isMetal[L - 1] && isMetal.every((m, i) => m === (i % 2 === 1));
     const oven = isNanoOven ? solveOvenTemps() : null;
 
+    if (isNanoOven && !oven) return rejectThermal('The coupled temperature solve did not converge.');
     if (oven) {
       for (let i = 0; i < L; i++) {
         if (isMetal[i]) {
@@ -4730,9 +4785,10 @@ initPermalinks({
         Te[i] = NaN;
       }
     }
-    // Only show the electron temperature where there are free electrons (a metal
-    // layer with g > 0); a purely dielectric particle (all g = 0) has none.
-    const hasElectrons = isMetal.some(Boolean);
+    if ([...tInn, ...tOut, ...tElec.filter((_, i) => isMetal[i])].some(t => !Number.isFinite(t) || t <= -273.15))
+      return rejectThermal('Temperature outside the numerical range.');
+    // Keep missing electron samples blank both on the plot and in the CSV.
+    const hasElectrons = Te.some(Number.isFinite);
     const series: PlotSeries[] = [
       ...(hasElectrons ? [{ y: Te, color: '#EF4444', label: 'Tₑ (electron)' }] : []),
       { y: Tl, color: '#111827', label: 'Tₗ (lattice)' },
@@ -4747,8 +4803,14 @@ initPermalinks({
     }
     bands.push({ x0: outerRnm, x1: Rmax, color: hexToRgba('#3B82F6', 0.06), label: 'host' });
 
+    const hostSurfaceC = T0c + Pabs / (4 * Math.PI * kappaMed * R);
+    const idealized = outsideAmbientWater(nhParam.value, kappaMed, T0c, hostSurfaceC);
+    thermalPhase.hidden = !idealized;
+    if (!idealized) thermalIdeal.checked = false;
+    const phaseWarning = 'With the water settings, the host is at or beyond the limits of liquid water (0–100 °C at 1 atm). Reduce irradiance or check the medium.';
+    if (idealized && !thermalIdeal.checked) return rejectThermal(phaseWarning);
     thermalExport = {
-      xArr: r, series, bands, Te, Tl, Tw, T0c,
+      idealized, xArr: r, series, bands, Te, Tl, Tw, T0c,
       params: {
         lambdaNm, I0gw: Math.max(0, parseFloat(thermalI0Num.value) || 0), kappaMed, nHost: nhParam.value,
         mats: mats.slice(), radiiNm: radiiNm.slice(), kappa: kappa.slice(), gEl: gEl.slice(), Gtbc: Gtbc.slice(), Cabs, Pabs,
@@ -4786,14 +4848,18 @@ initPermalinks({
       sctx.restore();
     }
 
+    thermalStatus.hidden = false;
+    thermalStatus.textContent = (idealized ? 'Idealized only. ' + phaseWarning + ' ' : '')
+      + (hasElectrons ? '' : 'No Tₑ. An absorbing electron bath with g > 0 is required. ')
+      + 'CW estimate for a conducting host, constant properties and unchanged phases. Check material and phase limits before use.';
     notesBody.innerHTML = `<ul>
       <li><strong>&lambda;</strong> — illumination wavelength of the incident plane wave, set with the λ slider or the nm entry in the σ<sub>abs</sub> box (a single value). σ<sub>abs</sub>(&lambda;) comes from NPLab's Mie theory and sets P<sub>abs</sub> = σ<sub>abs</sub>·I₀.</li>
       <li><strong>I₀</strong> — incident irradiance (plane-wave intensity, GW/m²); scales the whole temperature rise linearly.</li>
       <li><strong>T₀</strong> &amp; <strong>host &kappa;</strong> — environment temperature and the surrounding host's thermal conductivity (water ≈ 0.6, silica ≈ 1.0 W/m·K); the host sets the 1/r tail.</li>
       <li><strong>Per-layer &kappa;</strong> — thermal conductivity inside each layer (metals ≫ ⇒ ~isothermal; dielectrics give an A+B/r drop).</li>
-      <li><strong>Per-layer g</strong> — electron–lattice coupling of each metal (10¹⁶ W/m³·K; gold ≈ 3, Al ≈ 30), giving T<sub>e</sub> − T<sub>l</sub> = P<sub>n</sub>/(g V<sub>n</sub>).</li>
+      <li><strong>Per-layer g</strong> — electron–lattice coupling of each metal (10¹⁶ W/m³·K; gold ≈ 3, Al ≈ 30), giving T<sub>e</sub> − T<sub>l</sub> = P<sub>n</sub>/(g V<sub>n</sub>) in the simple conduction model. Au, Ag, Al and Drude have an electron bath by default. For Custom, positive g asserts electronic absorption. Zero g disables T<sub>e</sub>.</li>
       <li><strong>Per-layer G</strong> — Kapitza boundary conductance at each layer's outer interface (MW/m²·K; Au/water ≈ 105), giving the jump P/(4&pi;r²G).</li>
-      <li>Coupled two-temperature steady state (eqs 4–9) after Meng <em>et al.</em>, ACS Nano 2017. Per-shell absorbed power from the multilayer internal-field integral ∫Im(ε)|E|² (a homogeneous sphere uses Im(ε)·V).</li>
+      <li>An isothermal sphere uses all absorbed power (particle κ does not set a radial gradient). Multilayers use ∫Im(ε)|E|² per layer. Alternating transparent spacers and absorbing metal shells use the coupled model of Meng <em>et al.</em>, ACS Nano 2017 (eqs 4–9), including direct electron transfer to interfaces. Other stacks use approximate radial conduction.</li>
     </ul>
     <div class="thermal-presets">
       <div class="thermal-presets-label">Reproduce paper figures (I₀ = 2 GW/m²)</div>
@@ -5134,6 +5200,7 @@ initPermalinks({
   structureExportCsv.addEventListener('click', exportStructureCsv);
 
   document.getElementById('dl-png')!.addEventListener('click', () => {
+    if (viewTabs.value === 'thermal' && !thermalExport) return;
     const ec = document.createElement('canvas'); const s = 2, w = 1200, h = 720;
     ec.width = w * s; ec.height = h * s; const cx = ec.getContext('2d')!; cx.scale(s, s);
     const or = ec.getBoundingClientRect.bind(ec);
@@ -5142,7 +5209,7 @@ initPermalinks({
       const opts: ChartOpts = { bands: thermalExport.bands, fontScale: w / canvas.getBoundingClientRect().width };
       const sd = window.devicePixelRatio;
       Object.defineProperty(window, 'devicePixelRatio', { value: 1, writable: true, configurable: true });
-      const xf = drawChart(ec, thermalExport.xArr, thermalExport.series, 'r (nm)', 'Temperature (°C)', opts);
+      const xf = drawChart(ec, thermalExport.xArr, thermalExport.series, 'r (nm)', thermalExport.idealized ? 'Idealized (no phase change) (°C)' : 'Temperature (°C)', opts);
       const tctx = ec.getContext('2d')!;
       const yT0 = xf.ty(thermalExport.T0c);
       if (yT0 >= xf.pT && yT0 <= xf.pT + xf.pH) {
@@ -5180,12 +5247,14 @@ initPermalinks({
   });
 
   document.getElementById('dl-csv')!.addEventListener('click', () => {
+    if (viewTabs.value === 'thermal' && !thermalExport) return;
     if (viewTabs.value === 'thermal' && thermalExport) {
       const p = thermalExport.params;
       const layerDesc = p.mats.map((m, i) =>
         `${matBandLabel(m)} r=${p.radiiNm[i]}nm kappa=${p.kappa[i]}W/mK g=${(p.gEl[i] / 1e16)}e16W/m3K G=${(p.Gtbc[i] / 1e6)}MW/m2K`).join(' | ');
       const lines = [
-        '# Photothermal radial temperature profile (two-temperature model, Meng et al., ACS Nano 2017)',
+        '# Photothermal radial temperature profile (two-temperature model, Meng et al., ACS Nano 2017)'
+          + (thermalExport.idealized ? ' - IDEALIZED ONLY, outside liquid water range at 1 atm' : ''),
         `# lambda=${p.lambdaNm} nm, I0=${p.I0gw} GW/m^2, T0=${thermalExport.T0c} C, host kappa=${p.kappaMed} W/mK, n_host=${p.nHost}`,
         `# Cabs=${(p.Cabs * 1e18).toFixed(3)} nm^2, Pabs=${(p.Pabs * 1e6).toFixed(5)} uW`,
         `# Layers (core->out): ${layerDesc}`,
@@ -5365,6 +5434,10 @@ initPermalinks({
     if (thermalI0Num.value) p.set('ti0', thermalI0Num.value);
     if (thermalT0Input.value) p.set('tt0', thermalT0Input.value);
     if (thermalKappaMed.value) p.set('tk', thermalKappaMed.value);
+    rebuildThermalLayers();
+    thermalLayerMaterials().forEach((mat, i) => storeLayer(p, i, layerDefaults(mat), {
+      kappa: tlVal(i, 'kappa', NaN), g: tlVal(i, 'g', NaN), G: tlVal(i, 'G', NaN),
+    }));
     if (logY) p.set('logY', '1');
     if (excitation === 'dipole') {
       p.set('dreg', dipoleRegion); p.set('dref', dipoleDistRef);
@@ -5498,8 +5571,7 @@ initPermalinks({
     // valid stack. A link saying cr=30&r=50 came back as 30/65, and cr=80&r=100
     // as 60/100: the link carried the right numbers and the restore silently
     // changed the particle. The normaliser still runs once afterwards, via
-    // resetAndUpdate, so a stack closer than RADIUS_GAP_NM is still opened out —
-    // but the UI enforces that gap, so no link it produces can contain one.
+    // resetAndUpdate. The paper presets allow thinner layers (handled below).
     radiusOrderNormalizing = true;
     try {
       if (g === 'coreshell' && p.has('cr')) coreRParam.setValue(parseFloat(p.get('cr')!));
@@ -5603,6 +5675,26 @@ initPermalinks({
         }
       }
     }
+    // Built-in thermal examples allow radii and gaps below the editing limits.
+    // Once all shells exist, recover those geometries without relaxing arbitrary links.
+    const params = geometry === 'coreshell' ? radiusParams() : [rParam];
+    const radiusKeys = geometry === 'coreshell' ? ['cr', 'r', ...extraShells.map((_, i) => `s${i + 2}r`)] : ['r'];
+    const example = Object.values(THERMAL_PRESETS).find(({ layers }) =>
+      layers.length === params.length && layers.every((layer, i) => layer.r === Number(p.get(radiusKeys[i]))));
+    if (example) {
+      radiusOrderNormalizing = true;
+      try {
+        example.layers.forEach((layer, i) => params[i].fit(layer.r));
+      } finally {
+        radiusOrderNormalizing = false;
+      }
+    }
+    // The full stack must exist before assigning its radial indices, even on Spectrum.
+    rebuildThermalLayers();
+    thermalLayerMaterials().forEach((mat, i) => {
+      const values = readLayer(p, i, layerDefaults(mat));
+      for (const key of thermalKeys) setTLInput(i, key, values[key]);
+    });
     // Restore tab selections (silent to avoid intermediate renders)
     if (p.has('qty')) qtyTabs.select(p.get('qty')!, true);
     if (p.has('decomp')) decompTabs.select(p.get('decomp')!, true);

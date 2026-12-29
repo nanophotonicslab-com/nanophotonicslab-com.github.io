@@ -1,0 +1,203 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import '../../styles/lab.css';
+import rows from '../../data/ribbons-pwf.json';
+
+const energies = [...new Set(rows.map(s => s.energy_eV))];
+const gaps = [...new Set(rows.map(s => s.d_nm))];
+---
+<Layout title="Ribbons-PWF" description="Explore four-port plasmon scattering at a perpendicular ribbon crossing." noindex>
+  <section class="widget-hero">
+    <div class="container">
+      <a href="/lab/" class="back-link">← Back to Lab</a>
+      <h1>Ribbons<span class="gradient-text">-PWF</span></h1>
+      <p class="widget-hero__subtitle">How much power switches ribbons at a crossing? Compare 20 precomputed cases for a wave entering at A−.</p>
+    </div>
+  </section>
+  <section class="container explorer">
+    <noscript>Enable JavaScript to inspect the samples and download data.</noscript>
+    <div class="panels">
+      <div class="card">
+        <h2>Scattering map</h2>
+        <label>Show
+          <select id="metric">
+            <option>Transfer to B (%)</option>
+            <option>Reflection phase · r (rad)</option>
+            <option>Through phase · t (rad)</option>
+            <option>Cross phase · t′ (rad)</option>
+            <option>Flux error · |F − 1|</option>
+          </select>
+        </label>
+        <table class="map">
+          <caption>Energy ℏω (eV) →</caption>
+          <thead><tr><th scope="col">d (nm) ↓</th>{energies.map(e => <th scope="col">{e.toFixed(2)}</th>)}</tr></thead>
+          <tbody>{gaps.map(d => <tr>
+            <th scope="row">{d}</th>
+            {rows.filter(s => s.d_nm === d).map(s =>
+              <td><button type="button" class="sample" aria-pressed={d === 10 && s.energy_eV === 0.2}>{(s.cross_power * 100).toFixed(2)}</button></td>)}
+          </tr>)}</tbody>
+        </table>
+        <div class="scale"><span id="low"></span><i></i><span id="high"></span></div>
+        <p>Select a cell to inspect the four outputs. Rows give the vertical separation d. Each cell represents one calculation, without interpolation.</p>
+      </div>
+      <div class="card" aria-live="polite">
+        <h2 id="point"></h2>
+        <svg viewBox="0 0 340 226" role="img" aria-label="Top view. A minus is the input and reflection port. A plus transmits straight ahead. B plus and B minus receive equal power.">
+          <defs>
+            <marker id="arrow" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5L0 5Z" fill="context-stroke"/></marker>
+          </defs>
+          <rect x="146" y="34" width="48" height="158" rx="5" fill="var(--cyan)" opacity=".18"/>
+          <rect x="15" y="89" width="310" height="48" rx="5" fill="var(--violet)" opacity=".16"/>
+          <g stroke-width="3" marker-end="url(#arrow)">
+            <path d="M28 103H152" stroke="var(--text)"/>
+            <path d="M152 123H28" stroke="var(--violet)"/>
+            <path d="M186 113H312" stroke="var(--violet)"/>
+            <path d="M170 100V42" stroke="var(--emerald-ink)"/>
+            <path d="M170 126V184" stroke="var(--emerald-ink)"/>
+          </g>
+          <circle cx="170" cy="113" r="6" fill="var(--text)"/>
+          <text x="64" y="78">A− · input</text>
+          <text x="64" y="158" id="reflect"></text>
+          <text x="276" y="78">A+ · through</text>
+          <text x="276" y="158" id="through"></text>
+          <text x="170" y="22" id="plus"></text>
+          <text x="170" y="214" id="minus"></text>
+        </svg>
+        <div class="total">Total to B <strong id="cross"></strong></div>
+        <p>Top view · B lies above A. Both ends of B contribute to the transfer, 2|t′|².</p>
+      </div>
+    </div>
+    <div class="card">
+      <div class="bar">
+        <h2>Output amplitudes</h2>
+        <div class="param-presets">
+          <a class="tool-btn" id="single">Selected CSV ↓</a>
+          <a class="tool-btn" id="all">All 20 CSV ↓</a>
+        </div>
+      </div>
+      <table class="outputs">
+        <thead><tr><th>Port</th><th>Real</th><th>Imag.</th><th>Phase (rad)</th><th>Power (%)</th></tr></thead>
+        <tbody>{['A− · r','A+ · t','B− · t′','B+ · t′'].map(port =>
+          <tr><th scope="row">{port}</th><td></td><td></td><td></td><td></td></tr>)}</tbody>
+      </table>
+      <div class="bar balance"><b>Flux F = |r|² + |t|² + 2|t′|²</b><span id="flux"></span><span id="error"></span></div>
+      <p>F is the outgoing fraction of unit incident power before display rounding. The CSV uses fractions for power, radians for phase and tp for t′ at either B port.</p>
+    </div>
+    <div class="card notes-card">
+      <h2>Model &amp; limits</h2>
+      <p>Two identical perpendicular ribbons in vacuum have width D = 20 nm and Fermi energy E<sub>F</sub> = 0.5 eV. The local, lossless Drude model assumes a quasistatic field and one propagating mode per direction.</p>
+      <p>Phases refer to the crossing with exp(iqy/D − iωt), q = kD along each ribbon. They wrap at ±π and become undefined at zero amplitude. Moving the reference planes adds propagation phases.</p>
+      <p>Ribbons R3 used a principal-value integral with 64 cells, 12 modes including virtual modes, 120 Gauss nodes and q from 0.01 to 20. The CSV gives the propagating pole q0 and the slope of −1/η₀ there with respect to q.</p>
+      <p>Flux tests numerical conservation. A 144-cell Galerkin comparison shifted transfer by up to 0.215 percentage points across this grid. This measures numerical sensitivity only. The calculation omits absorption, substrates, retardation and nonlocal response. Single-input power does not predict two-particle coincidences or a nonlinear coupling rate.</p>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  import rows from '../../data/ribbons-pwf.json';
+  import { channels, csv, type Sample } from '../../lib/ribbons-pwf';
+
+  const cells = document.querySelectorAll<HTMLButtonElement>('.sample');
+  const metric = document.querySelector<HTMLSelectElement>('#metric')!;
+  const put = (id: string, value: string) => { document.getElementById(id)!.textContent = value; };
+  const percent = (x: number) => (100 * x).toFixed(4);
+  const residual = (s: Sample) => Math.abs(s.flux - 1);
+
+  function download(id: string, name: string, samples: Sample[]) {
+    const link = document.querySelector<HTMLAnchorElement>('#' + id)!;
+    link.download = 'ribbons-pwf-' + name + '.csv';
+    link.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv(samples));
+  }
+
+  function paint() {
+    const m = metric.selectedIndex;
+    const values = rows.map(s => m === 0 ? 100 * s.cross_power :
+      m === 4 ? residual(s) : s[channels[m - 1]].phase_rad);
+    const min = m > 0 && m < 4 ? -Math.PI : 0;
+    const max = m === 0 ? 50 : m === 4 ? Math.max(...values) : Math.PI;
+    put('low', min ? '−π rad' : '0');
+    put('high', m === 0 ? '50%' : m === 4 ? max.toExponential(2) : '+π rad');
+    cells.forEach((cell, i) => {
+      const v = values[i];
+      const s = rows[i];
+      const ratio = (v - min) / (max - min);
+      cell.style.background = 'color-mix(in srgb, var(--violet-ink) ' + ratio * 100 + '%, var(--bg-soft))';
+      cell.style.color = ratio > 0.54 ? 'white' : 'var(--text)';
+      cell.textContent = m === 4 ? (v ? v.toExponential(1) : '0') :
+        m === 0 && v < 0.01 ? '<0.01' : v.toFixed(2);
+      cell.title = s.d_nm + ' nm, ' + s.energy_eV + ' eV · ' + metric.options[m].text + ' ' + v;
+      cell.setAttribute('aria-label', cell.title);
+    });
+  }
+
+  function select(index: number) {
+    cells.forEach((cell, i) => cell.setAttribute('aria-pressed', String(i === index)));
+    const s = rows[index];
+    put('point', s.energy_eV.toFixed(2) + ' eV · ' + s.d_nm + ' nm gap');
+    put('reflect', 'r · ' + percent(s.r.power) + '%');
+    put('through', 't · ' + percent(s.t.power) + '%');
+    put('plus', 'B+ · t′ · ' + percent(s.tp.power) + '%');
+    put('minus', 'B− · t′ · ' + percent(s.tp.power) + '%');
+    put('cross', percent(s.cross_power) + '%');
+    const values = [s.r, s.t, s.tp, s.tp].flatMap(a =>
+      [a.re.toFixed(5), a.im.toFixed(5), a.phase_rad.toFixed(5), percent(a.power)]);
+    document.querySelectorAll('.outputs td').forEach((td, i) => { td.textContent = values[i]; });
+    put('flux', 'F = ' + s.flux);
+    put('error', '|F − 1| = ' + residual(s).toExponential(3));
+    download('single', s.d_nm + 'nm-' + s.energy_eV + 'eV', [s]);
+  }
+
+  cells.forEach((cell, i) => cell.addEventListener('click', () => select(i)));
+  metric.addEventListener('change', paint);
+  paint();
+  select(rows.findIndex(s => s.d_nm === 10 && s.energy_eV === 0.2));
+  download('all', 'grid', rows);
+</script>
+
+<style>
+  .widget-hero { padding-block: 8rem 2rem; }
+  .explorer, .panels { display: grid; gap: 1.25rem; }
+  .explorer { padding-block: 2rem 5rem; font-variant-numeric: tabular-nums; }
+  .panels { grid-template-columns: 1.35fr 1fr; }
+  .card { min-width: 0; padding: clamp(1rem, 2vw, 1.6rem); }
+  h2 { font-size: 1.25rem; }
+  .card p { font-size: 0.92rem; margin-top: 1rem; color: var(--text-soft); }
+  label, .scale, .bar, .total { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+  label { margin: 1rem 0; font-size: 0.9rem; }
+  select { background: var(--bg-soft); color: var(--text); font: inherit; padding: 0.6rem; border: 1px solid var(--primary-light); border-radius: var(--radius-sm); max-width: 100%; }
+  table { width: 100%; font-size: 0.9rem; }
+  caption, th { font-weight: 600; }
+  caption { color: var(--text-soft); }
+  .map { table-layout: fixed; border-spacing: 4px; }
+  .map th { padding-block: 0.4rem; }
+  .sample { display: block; width: 100%; min-height: 3.2rem; border: none; font: inherit; font-weight: 600; border-radius: var(--radius-sm); cursor: pointer; padding: 0; }
+  .sample[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--text), inset 0 0 0 5px var(--bg); }
+  .sample:hover, .sample:focus-visible { outline: 3px solid var(--amber-strong); }
+  .scale { justify-content: center; font-size: 0.8rem; margin-top: 0.6rem; }
+  .scale i { background: linear-gradient(90deg, var(--bg-soft), var(--violet-ink)); width: 40%; height: 0.55rem; border-radius: var(--radius-full); }
+  svg { width: 100%; max-height: 17rem; margin-block: 0.5rem; }
+  text { text-anchor: middle; font-size: 14px; fill: var(--text); font-weight: 600; }
+  .total, .balance { padding: 0.8rem 1rem; background: var(--bg-soft); border-radius: var(--radius-sm); }
+  .total strong { color: var(--primary-dark); font-size: 1.4rem; }
+  .outputs { border-collapse: collapse; margin-block: 1rem; text-align: right; }
+  .outputs th, .outputs td { padding: 0.55rem 0; border-bottom: 1px solid var(--bg-muted); }
+  .outputs th:first-child { text-align: left; }
+  .balance { font-size: 0.9rem; }
+  @media (width <= 920px) {
+    .panels { grid-template-columns: minmax(0, 1fr); }
+  }
+  .tool-btn { color: var(--text-soft); }
+  .total { justify-content: center; gap: 1rem; }
+  @media (width <= 440px) {
+    :global(.lab-bar .lab-bar__cat-btn) { padding-inline: 0.2rem; gap: 0.12rem; font-size: 0.7rem; }
+    :global(.lab-bar .lab-bar__sep) { display: none; }
+    :global(.lab-bar__inner:focus-within:has(input:focus) .lab-bar__cat) { display: none; }
+  }
+  @media (width <= 560px) {
+    .explorer { padding-inline: 0.6rem; }
+    .card { padding: 0.7rem; }
+    table { font-size: clamp(0.61rem, 2.95vw, 0.84rem); }
+    .map { border-spacing: 2px; }
+    .sample[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--text), inset 0 0 0 3px var(--bg); }
+  }
+</style>

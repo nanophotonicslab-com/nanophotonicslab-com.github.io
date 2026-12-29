@@ -13,5 +13,9 @@ export default defineConfig({
     '/team/': '/about/',
   },
 
-  integrations: [sitemap({ filter: (page) => !page.includes('/lab/workbench') })],
+  integrations: [
+    sitemap({
+      filter: (page) => !/^\/lab\/(workbench|molecular-eels|ribbons-pwf)(?:\/|$)/.test(new URL(page).pathname),
+    }),
+  ],
 });

@@ -1,0 +1,722 @@
+[
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 5,
+    "D_nm": 20,
+    "energy_eV": 0.1,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.42937872538777,
+    "slope": 3.240067711888668,
+    "cross_power": 0.40454769821499276,
+    "flux": 1,
+    "r": {
+      "re": -0.2968024169104653,
+      "im": 0.05803508220144837,
+      "phase_rad": 2.948494605028068,
+      "power": 0.09145974545002254
+    },
+    "t": {
+      "re": 0.7020838497580106,
+      "im": 0.10521798441310273,
+      "phase_rad": 0.14875817792278967,
+      "power": 0.5039925563349847
+    },
+    "tp": {
+      "re": 0.16804400236698175,
+      "im": -0.41717509798162955,
+      "phase_rad": -1.1878663770762106,
+      "power": 0.20227384910749638
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 5,
+    "D_nm": 20,
+    "energy_eV": 0.15,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.7234439655509748,
+    "slope": 4.102071826115947,
+    "cross_power": 0.4226721671075827,
+    "flux": 0.9999999999999987,
+    "r": {
+      "re": -0.30563988865556596,
+      "im": -0.021275728589668606,
+      "phase_rad": -3.0720943181694547,
+      "power": 0.09386839816440799
+    },
+    "t": {
+      "re": 0.6820441912626131,
+      "im": 0.13518563493558053,
+      "phase_rad": 0.19567050790996604,
+      "power": 0.48345943472800795
+    },
+    "tp": {
+      "re": 0.13315743008776576,
+      "im": -0.4400058890131053,
+      "phase_rad": -1.2769316697426218,
+      "power": 0.21133608355379135
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 5,
+    "D_nm": 20,
+    "energy_eV": 0.2,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.0686791363157022,
+    "slope": 4.691307276847962,
+    "cross_power": 0.4200542100093356,
+    "flux": 0.9999999999999967,
+    "r": {
+      "re": -0.266006938398578,
+      "im": -0.1544350873573042,
+      "phase_rad": -2.615584023492057,
+      "power": 0.09460988748324303
+    },
+    "t": {
+      "re": 0.659889273432028,
+      "im": 0.22334289627558834,
+      "phase_rad": 0.3263530484853525,
+      "power": 0.485335902507418
+    },
+    "tp": {
+      "re": 0.07897566960040511,
+      "im": -0.4514310009468063,
+      "phase_rad": -1.3976038693108555,
+      "power": 0.2100271050046678
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 5,
+    "D_nm": 20,
+    "energy_eV": 0.25,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.4691068094945914,
+    "slope": 5.077571897179571,
+    "cross_power": 0.3976083487690186,
+    "flux": 1,
+    "r": {
+      "re": -0.12738506691416573,
+      "im": -0.3416596071425529,
+      "phase_rad": -1.9276737511344033,
+      "power": 0.13295824242553006
+    },
+    "t": {
+      "re": 0.5792650674132576,
+      "im": 0.365903526192582,
+      "phase_rad": 0.5633803127016028,
+      "power": 0.46943340880545137
+    },
+    "tp": {
+      "re": 0.023887368190494987,
+      "im": -0.44523428442275315,
+      "phase_rad": -1.5171964829410551,
+      "power": 0.1988041743845093
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 5,
+    "D_nm": 20,
+    "energy_eV": 0.3,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.9298751639948324,
+    "slope": 5.312337667662643,
+    "cross_power": 0.34078283143246724,
+    "flux": 1.0000000000000004,
+    "r": {
+      "re": 0.16432560296093918,
+      "im": -0.4905853993942608,
+      "phase_rad": -1.2475841047824758,
+      "power": 0.2676769378873026
+    },
+    "t": {
+      "re": 0.39989739316701317,
+      "im": 0.4812715508093718,
+      "phase_rad": 0.8774849432534667,
+      "power": 0.39154023068023047
+    },
+    "tp": {
+      "re": -0.006813073637980125,
+      "im": -0.4127287217335826,
+      "phase_rad": -1.5873022168385889,
+      "power": 0.17039141571623362
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 10,
+    "D_nm": 20,
+    "energy_eV": 0.1,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.42937872538777,
+    "slope": 3.240067711888668,
+    "cross_power": 0.2953821119442628,
+    "flux": 1,
+    "r": {
+      "re": -0.18554724791870122,
+      "im": 0.04473789512053535,
+      "phase_rad": 2.904995344695885,
+      "power": 0.03642926047002
+    },
+    "t": {
+      "re": 0.8140018870967338,
+      "im": 0.07476332917061235,
+      "phase_rad": 0.09158966149591777,
+      "power": 0.6681886275857172
+    },
+    "tp": {
+      "re": 0.07178978550498473,
+      "im": -0.37754110063578467,
+      "phase_rad": -1.3828887281139035,
+      "power": 0.1476910559721314
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 10,
+    "D_nm": 20,
+    "energy_eV": 0.15,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.7234439655509748,
+    "slope": 4.102071826115947,
+    "cross_power": 0.28944449006813,
+    "flux": 1.0000000000000002,
+    "r": {
+      "re": -0.1756683823278889,
+      "im": -0.006487479468405659,
+      "phase_rad": -3.104679166429353,
+      "power": 0.030901467939550335
+    },
+    "t": {
+      "re": 0.8211198771022613,
+      "im": 0.07359476489457129,
+      "phase_rad": 0.08938846537863024,
+      "power": 0.6796540419923199
+    },
+    "tp": {
+      "re": 0.039340421951411686,
+      "im": -0.37838416488371956,
+      "phase_rad": -1.4671990156426395,
+      "power": 0.144722245034065
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 10,
+    "D_nm": 20,
+    "energy_eV": 0.2,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.0686791363157022,
+    "slope": 4.691307276847962,
+    "cross_power": 0.2549564781204266,
+    "flux": 1.000000000000001,
+    "r": {
+      "re": -0.14409336992095081,
+      "im": -0.06895077294767613,
+      "phase_rad": -2.6952806745001983,
+      "power": 0.025517108345257958
+    },
+    "t": {
+      "re": 0.8439691945484754,
+      "im": 0.08510236299606513,
+      "phase_rad": 0.10049617202379077,
+      "power": 0.7195264135343165
+    },
+    "tp": {
+      "re": 0.00823752413733424,
+      "im": -0.3569459094264846,
+      "phase_rad": -1.547722628528001,
+      "power": 0.1274782390602133
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 10,
+    "D_nm": 20,
+    "energy_eV": 0.25,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.4691068094945914,
+    "slope": 5.077571897179571,
+    "cross_power": 0.1931960641371586,
+    "flux": 1,
+    "r": {
+      "re": -0.09346922154887725,
+      "im": -0.13255406076439433,
+      "phase_rad": -2.1849638896538384,
+      "power": 0.026307074402083845
+    },
+    "t": {
+      "re": 0.8764953567368778,
+      "im": 0.11069214551832857,
+      "phase_rad": 0.1256244372691147,
+      "power": 0.7804968614607576
+    },
+    "tp": {
+      "re": -0.008674149131996392,
+      "im": -0.31068117291753483,
+      "phase_rad": -1.5987088527799256,
+      "power": 0.0965980320685793
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 10,
+    "D_nm": 20,
+    "energy_eV": 0.3,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.9298751639948324,
+    "slope": 5.312337667662643,
+    "cross_power": 0.11268078834494644,
+    "flux": 0.9999999999999999,
+    "r": {
+      "re": -0.030299390753230758,
+      "im": -0.18420842968675635,
+      "phase_rad": -1.733820851503177,
+      "power": 0.03485079864767763
+    },
+    "t": {
+      "re": 0.909988207604641,
+      "im": 0.15617258090928945,
+      "phase_rad": 0.16996466358744658,
+      "power": 0.8524684130073759
+    },
+    "tp": {
+      "re": -0.007560911102739389,
+      "im": -0.2372408624073216,
+      "phase_rad": -1.6026557320001116,
+      "power": 0.05634039417247322
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 20,
+    "D_nm": 20,
+    "energy_eV": 0.1,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.42937872538777,
+    "slope": 3.240067711888668,
+    "cross_power": 0.16949374192023106,
+    "flux": 0.9999999999999998,
+    "r": {
+      "re": -0.09395331624984676,
+      "im": 0.012799978840919926,
+      "phase_rad": 3.006188629924764,
+      "power": 0.008991065092671717
+    },
+    "t": {
+      "re": 0.9059202889889278,
+      "im": 0.028698832473022858,
+      "phase_rad": 0.031668611633168704,
+      "power": 0.8215151929870971
+    },
+    "tp": {
+      "re": 0.014859105000922057,
+      "im": -0.2907336890673097,
+      "phase_rad": -1.5197317689761325,
+      "power": 0.08474687096011553
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 20,
+    "D_nm": 20,
+    "energy_eV": 0.15,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.7234439655509748,
+    "slope": 4.102071826115947,
+    "cross_power": 0.12312884548422091,
+    "flux": 1.0000000000000002,
+    "r": {
+      "re": -0.06567769720619702,
+      "im": -0.014930236805213503,
+      "phase_rad": -2.9180655617431253,
+      "power": 0.004536471881368652
+    },
+    "t": {
+      "re": 0.9338608832556512,
+      "im": 0.01544452522370321,
+      "phase_rad": 0.016536849992159004,
+      "power": 0.8723346826344106
+    },
+    "tp": {
+      "re": 0.00014698066341915092,
+      "im": -0.24812174660596567,
+      "phase_rad": -1.5702039537029062,
+      "power": 0.06156442274211046
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 20,
+    "D_nm": 20,
+    "energy_eV": 0.2,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.0686791363157022,
+    "slope": 4.691307276847962,
+    "cross_power": 0.06952045296670399,
+    "flux": 0.9999999999999997,
+    "r": {
+      "re": -0.0357250456485803,
+      "im": -0.02876662255568945,
+      "phase_rad": -2.463675159262244,
+      "power": 0.002103797459854647
+    },
+    "t": {
+      "re": 0.9634496764275261,
+      "im": 0.011852027891309498,
+      "phase_rad": 0.012301036968193173,
+      "power": 0.928375749573441
+    },
+    "tp": {
+      "re": -0.0033986906350465486,
+      "im": -0.18640996589592318,
+      "phase_rad": -1.5890266510056996,
+      "power": 0.034760226483351996
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 20,
+    "D_nm": 20,
+    "energy_eV": 0.25,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.4691068094945914,
+    "slope": 5.077571897179571,
+    "cross_power": 0.02849613486079513,
+    "flux": 1,
+    "r": {
+      "re": -0.014037360368356592,
+      "im": -0.028818744280287897,
+      "phase_rad": -2.0240637699189716,
+      "power": 0.0010275675080037348
+    },
+    "t": {
+      "re": 0.9850192335795986,
+      "im": 0.014608460201587825,
+      "phase_rad": 0.014829547294549137,
+      "power": 0.9704762976312012
+    },
+    "tp": {
+      "re": -0.0017467192821911772,
+      "im": -0.11935248804338679,
+      "phase_rad": -1.5854302453791107,
+      "power": 0.014248067430397564
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 20,
+    "D_nm": 20,
+    "energy_eV": 0.3,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.9298751639948324,
+    "slope": 5.312337667662643,
+    "cross_power": 0.007862894791336528,
+    "flux": 1,
+    "r": {
+      "re": -0.0035485207890436936,
+      "im": -0.02261757992584478,
+      "phase_rad": -1.7264198554000334,
+      "power": 0.000524146921492252
+    },
+    "t": {
+      "re": 0.995641851607121,
+      "im": 0.01761424467624828,
+      "phase_rad": 0.01768950083356086,
+      "power": 0.9916129582871712
+    },
+    "tp": {
+      "re": -0.00031621159102125353,
+      "im": -0.06270045778060929,
+      "phase_rad": -1.5758394942838794,
+      "power": 0.003931447395668264
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 40,
+    "D_nm": 20,
+    "energy_eV": 0.1,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.42937872538777,
+    "slope": 3.240067711888668,
+    "cross_power": 0.055438446116469565,
+    "flux": 1.0000000000000002,
+    "r": {
+      "re": -0.02852971836026229,
+      "im": -0.004537074823826158,
+      "phase_rad": -2.983883537027979,
+      "power": 0.0008345298776728844
+    },
+    "t": {
+      "re": 0.9714557626530366,
+      "im": 0.0008515950121765325,
+      "phase_rad": 0.0008766171623837921,
+      "power": 0.9437270240058577
+    },
+    "tp": {
+      "re": -0.0006507341735605695,
+      "im": -0.16648963812583095,
+      "phase_rad": -1.5747048634894385,
+      "power": 0.027719223058234783
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 40,
+    "D_nm": 20,
+    "energy_eV": 0.15,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 0.7234439655509748,
+    "slope": 4.102071826115947,
+    "cross_power": 0.017651732449681316,
+    "flux": 1,
+    "r": {
+      "re": -0.008912014057857695,
+      "im": -0.006572294312932525,
+      "phase_rad": -2.506162631394051,
+      "power": 0.00012261904710325839
+    },
+    "t": {
+      "re": 0.9910724718491669,
+      "im": -0.0010020209566580346,
+      "phase_rad": -0.0010110467636753949,
+      "power": 0.9822256485032154
+    },
+    "tp": {
+      "re": -0.0007244804805893973,
+      "im": -0.09394328796073673,
+      "phase_rad": -1.5785080658070052,
+      "power": 0.008825866224840658
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 40,
+    "D_nm": 20,
+    "energy_eV": 0.2,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.0686791363157022,
+    "slope": 4.691307276847962,
+    "cross_power": 0.0035781227442735243,
+    "flux": 1,
+    "r": {
+      "re": -0.001791163752636019,
+      "im": -0.0033685416780774996,
+      "phase_rad": -2.0595066550303014,
+      "power": 1.4555340625702322e-05
+    },
+    "t": {
+      "re": 0.9982019894447751,
+      "im": 0.00033193914191357427,
+      "phase_rad": 0.00033253703477673183,
+      "power": 0.9964073219151008
+    },
+    "tp": {
+      "re": -0.00012890213652666456,
+      "im": -0.04229710103985805,
+      "phase_rad": -1.5738438580511807,
+      "power": 0.0017890613721367622
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 40,
+    "D_nm": 20,
+    "energy_eV": 0.25,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.4691068094945914,
+    "slope": 5.077571897179571,
+    "cross_power": 0.00045299643906579983,
+    "flux": 1,
+    "r": {
+      "re": -0.0002258504455742574,
+      "im": -0.001194889661832162,
+      "phase_rad": -1.7576061092829505,
+      "power": 1.478769727719469e-06
+    },
+    "t": {
+      "re": 0.9997725653563289,
+      "im": 0.0005851085640682088,
+      "phase_rad": 0.0005852416014818994,
+      "power": 0.9995455247912066
+    },
+    "tp": {
+      "re": -9.18127883413043e-06,
+      "im": -0.01504985499056449,
+      "phase_rad": -1.571406384347005,
+      "power": 0.00022649821953289991
+    }
+  },
+  {
+    "geometry": "perpendicular identical ribbons in vacuum",
+    "model": "local lossless Drude, quasistatic, single propagating mode, PV",
+    "convention": "exp(i*q*y/D-i*omega*t)",
+    "d_nm": 40,
+    "D_nm": 20,
+    "energy_eV": 0.3,
+    "EF_eV": 0.5,
+    "modes": 12,
+    "nodes": 120,
+    "nx": 64,
+    "qmin": 0.01,
+    "qmax": 20,
+    "q0": 1.9298751639948324,
+    "slope": 5.312337667662643,
+    "cross_power": 3.3449803810555366e-05,
+    "flux": 1.0000000000000002,
+    "r": {
+      "re": -1.6615723916470615e-05,
+      "im": -0.00035426326876752365,
+      "phase_rad": -1.617664172245724,
+      "power": 1.2577854587911908e-07
+    },
+    "t": {
+      "re": 0.9999831643349965,
+      "im": 0.0003089728324066053,
+      "phase_rad": 0.00030897802442483825,
+      "power": 0.9999664244176437
+    },
+    "tp": {
+      "re": -1.852263727781111e-07,
+      "im": -0.004089609011992329,
+      "phase_rad": -1.5708416187463052,
+      "power": 1.6724901905277683e-05
+    }
+  }
+]
