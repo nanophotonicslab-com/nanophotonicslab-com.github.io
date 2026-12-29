@@ -17,6 +17,7 @@ export interface RcwaParams {
   wavelengths: number[];    // nm
   theta: number;            // degrees
   polarization: 's' | 'p';
+  factorization?: 'stock' | 'li'; // experimental 1D rectangular gratings only
   numG: number;             // Fourier harmonics
 }
 
@@ -55,6 +56,9 @@ import inkstone
 
 async function solveSpectrum(params: RcwaParams) {
   try {
+    if (!Number.isFinite(params.theta) || Math.abs(params.theta) >= 90) {
+      throw new Error('Incidence angle must lie strictly between -90 and 90 degrees.');
+    }
     pyodide.globals.set('_post_progress', (i: number, n: number, lam: number, R: number, T: number) => {
       post({ type: 'solve-progress', index: i, total: n, wavelength: lam, R, T });
     });
@@ -85,6 +89,19 @@ s.AddLayer(name='in', thickness=0, material_background='top')
 s.AddLayer(name='grating', thickness=${thicknessUm}, material_background='groove')
 s.AddPattern1D(layer='grating', pattern_name='ridge', material='ridge', width=${ridgeWidthUm}, center=0.0)
 s.AddLayer(name='out', thickness=0, material_background='sub')
+${params.factorization === 'li' ? `
+# Experimental Inkstone 0.3.15 adapter. Scope it to this layer only.
+# At the vertical interface Ez is tangential: use inv([[eps]]) instead
+# of [[1/eps]]. Keep the normal component treatment unchanged.
+def _configure_li(grating):
+    grating.patterns['ridge'].shp.use_gibbs_correction(False)
+    build = grating._cons_ep_mu_cm_3d
+    def build_li():
+        build()
+        grating.eizzcm = np.linalg.inv(grating.epzzcm)
+    grating._cons_ep_mu_cm_3d = build_li
+_configure_li(s.layers['grating'])
+` : ''}
 
 s.SetExcitation(theta=${params.theta}, phi=0, s_amplitude=${sAmp}, p_amplitude=${pAmp})
 
@@ -95,8 +112,12 @@ for i, lam in enumerate(wavelengths_um):
     s.frequency = 1.0 / lam  # c=1 in inkstone
     inc, ref = s.GetPowerFlux('in')
     tra = s.GetPowerFlux('out')[0]
-    R_val = float((-ref / inc).real) if abs(inc) > 1e-30 else 0.0
-    T_val = float((tra / inc).real) if abs(inc) > 1e-30 else 0.0
+    if not np.isfinite(inc) or abs(inc) <= 1e-30:
+        raise ValueError('Incident power must be finite and nonzero.')
+    R_val = float((-ref / inc).real)
+    T_val = float((tra / inc).real)
+    if not (np.isfinite(R_val) and np.isfinite(T_val)):
+        raise ValueError('RCWA returned a non-finite flux. Check inputs and convergence.')
     R_list.append(R_val)
     T_list.append(T_val)
     _post_progress(i + 1, len(wavelengths_um), float(lam * 1000), R_val, T_val)

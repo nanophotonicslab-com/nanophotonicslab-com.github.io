@@ -76,12 +76,27 @@ import '../../styles/lab.css';
                 <div class="field-label-with-info">
                   <label for="p-numg">Harmonics</label>
                   <button class="field-info" type="button" aria-label="Harmonics info" aria-describedby="harmonics-tooltip">i</button>
-                  <span class="field-tooltip" id="harmonics-tooltip" role="tooltip">Number of Fourier orders used in the RCWA expansion. Higher values improve convergence for sharp or high-contrast gratings, but make the calculation slower.</span>
+                  <span class="field-tooltip" id="harmonics-tooltip" role="tooltip">Number of Fourier orders used in the RCWA expansion. Higher values may improve convergence for sharp or high-contrast gratings, but make the calculation slower.</span>
                 </div>
                 <input type="text" class="field-input" id="p-numg" inputmode="numeric" value="25">
               </div>
             </div>
           </div>
+
+          <div class="field rcwa-method">
+            <label for="p-method">Fourier factorization</label>
+            <select class="field-input" id="p-method">
+              <option value="stock">Inkstone · standard</option>
+              <option value="li">Li · experimental</option>
+              <option value="li-auto">Li · auto (experimental)</option>
+            </select>
+          </div>
+          <p id="method-note" class="theory-note" hidden></p>
+          <details id="order-rules" hidden>
+            <summary>How the check works</summary>
+            <p>At each wavelength, compare R and T at 25 and 51 harmonics. Use the larger absolute change. Above 0.005 the result remains unresolved. Up to 0.002 it passes, except for TM with negative real permittivity in the ridge or groove.</p>
+            <p>For remaining points, repeat at 101 harmonics. The change must fall to 35% of the previous change or below 0.0003. The check assumes passive materials. A narrow resonance can still be missed.</p>
+          </details>
 
           <h3>Materials &epsilon; = n&sup2;</h3>
           <div class="param-group">
@@ -135,7 +150,7 @@ import '../../styles/lab.css';
           </div>
 
           <p id="tm-caution" class="theory-note" role="status" hidden>
-            TM resonances can shift with harmonic count. For the Au grating benchmark,
+            TM resonances can shift with harmonic count. For the standard solver on the Au grating benchmark,
             the maximum absolute reflectance error was 0.42 at 25 harmonics and 0.054 at 101.
             Compare several orders before quoting a result.
           </p>
@@ -192,6 +207,7 @@ import '../../styles/lab.css';
             <canvas id="rt-canvas" aria-label="Reflection and transmission spectrum"></canvas>
           </div>
           <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <p id="order-report" class="theory-note" role="status" hidden></p>
           <section class="rcwa-conventions" aria-labelledby="rcwa-schematic-title">
             <div class="rcwa-conventions__header">
               <span class="rcwa-conventions__title" id="rcwa-schematic-title">Geometry and solver conventions</span>
@@ -665,12 +681,28 @@ import '../../styles/lab.css';
 
   /* behaviour this widget needs on top of the shared component in lab.css */
   .controls { z-index: 4; }
+  .rcwa-method { margin-top: 0.75rem; }
+  .rcwa-method select { text-align: left; min-width: 0; }
+  #p-numg:disabled { opacity: 0.6; }
+  #order-rules { font-size: 0.8rem; color: var(--text-soft); }
+  #order-rules summary { color: var(--primary); cursor: pointer; }
+  #order-report { padding: 0.65rem; background: var(--bg-muted); border-radius: var(--radius-sm); }
 </style>
 
 <script>
   import { chartTheme, onThemeChange } from '../../lib/chart-theme';
 
+  import { OrderCheck, type Check } from '../../scripts/rcwa/convergence';
+
+  const method = document.getElementById('p-method') as HTMLSelectElement;
+  const harmonics = document.getElementById('p-numg') as HTMLInputElement;
+  const report = document.getElementById('order-report')!;
+  let pending: ReturnType<typeof readParams>;
+  let auto: OrderCheck | undefined;
+
   interface SolveResult {
+    params: ReturnType<typeof readParams>;
+    checks?: Check[];
     wavelengths: number[];
     R: number[];
     T: number[];
@@ -709,6 +741,7 @@ import '../../styles/lab.css';
       epsSub: [getNum('p-eps-sub-re', 2.25), getNum('p-eps-sub-im', 0)] as [number, number],
       theta: getNum('p-theta', 0),
       polarization: (document.getElementById('p-pol') as HTMLSelectElement).value as 's' | 'p',
+      factorization: method.value === 'li' || method.value === 'li-auto' ? 'li' : 'stock',
       numG: Math.max(3, getInt('p-numg', 25)),
       wavelengths,
     };
@@ -830,6 +863,11 @@ import '../../styles/lab.css';
 
     const sum = lastResult.R.map((r, i) => r + lastResult!.T[i]);
     drawLine(sum, ct.textMuted, [3, 3]);
+    // Mark unresolved grid points along the wavelength axis.
+    ctx.fillStyle = ct.text;
+    lastResult.checks?.forEach((check, i) => {
+      if (check.status !== 'consistent') ctx.fillRect(xOf(lams[i]) - 1, mt + ph - 7, 2, 7);
+    });
     drawLine(lastResult.R, '#3B82F6');
     drawLine(lastResult.T, '#F59E0B');
 
@@ -878,20 +916,43 @@ import '../../styles/lab.css';
         runBtn.textContent = 'Init failed';
         break;
       case 'solve-progress': {
-        const pct = msg.index / msg.total;
+        const fraction = msg.index / msg.total;
+        const pct = !auto ? fraction : ((auto.order === 25 ? 0 : auto.order === 51 ? 1 : 2) + fraction) / 3;
         progressFill.style.width = `${pct * 100}%`;
-        statusEl.textContent = `λ = ${msg.wavelength.toFixed(0)} nm (${msg.index}/${msg.total})`;
+        statusEl.textContent = `${auto ? auto.order + " orders · " : ""}λ = ${msg.wavelength.toFixed(0)} nm (${msg.index}/${msg.total})`;
         break;
       }
-      case 'solve-result':
-        lastResult = { wavelengths: msg.wavelengths, R: msg.R, T: msg.T };
+      case 'solve-result': {
+        if (auto) {
+          const next = auto.consume(msg.R, msg.T);
+          if (next) {
+            worker.postMessage({ type: 'solve', params: { ...pending, numG: auto.order, wavelengths: next } });
+            break;
+          }
+        }
+        const checks = auto?.checks;
+        lastResult = { params: pending, wavelengths: pending.wavelengths, checks,
+          R: checks?.map(c => c.R) ?? msg.R, T: checks?.map(c => c.T) ?? msg.T };
+        const mode = pending.factorization === 'li' ? 'Li (experimental)' : 'Inkstone';
+        report.hidden = false;
+        report.textContent = mode + ' · ' + pending.numG + ' harmonics';
+        if (checks) {
+          const unresolved = checks.filter(c => c.status !== 'consistent').length;
+          const bad = checks.filter(c => c.status === 'nonphysical').length;
+          const refined = checks.filter(c => c.order === 101).length;
+          report.textContent = `Li · ${checks.length - unresolved}/${checks.length} points consistent across orders. ${refined} checked at 101 harmonics. ` +
+            (unresolved ? `${unresolved} unresolved (ticks on the wavelength axis). ` : '') +
+            (bad ? `${bad} failed the passive flux check. ` : '') +
+            'Order agreement does not guarantee accuracy. CSV includes diagnostics.';
+        }
         progressFill.style.width = '100%';
-        statusEl.textContent = `${msg.wavelengths.length} points computed`;
+        statusEl.textContent = `${pending.wavelengths.length} points computed`;
         runBtn.disabled = false;
         runBtn.textContent = 'Solve';
         drawChart();
         setTimeout(() => { progressFill.style.width = '0%'; }, 800);
         break;
+      }
       case 'solve-error':
         statusEl.textContent = `Error: ${msg.error}`;
         runBtn.disabled = false;
@@ -902,7 +963,24 @@ import '../../styles/lab.css';
 
   runBtn.addEventListener('click', () => {
     if (!workerReady) return;
-    const params = readParams();
+    pending = readParams();
+    const media = [pending.epsTop, pending.epsRidge, pending.epsGroove, pending.epsSub];
+    if (pending.wavelengths[0] <= 0 || pending.wavelengths.at(-1)! <= pending.wavelengths[0]) {
+      statusEl.textContent = 'Use a positive, increasing wavelength range.';
+      return;
+    }
+    if (method.value === 'li-auto' && media.some(eps => eps[1] < 0)) {
+      statusEl.textContent = 'Automatic checks require passive media.';
+      return;
+    }
+    auto = method.value === 'li-auto' ? new OrderCheck(pending.wavelengths, {
+      lossless: media.every(eps => eps[1] === 0),
+      metalTM: pending.polarization === 'p' && (pending.epsRidge[0] < 0 || pending.epsGroove[0] < 0),
+    }) : undefined;
+    const params = { ...pending, numG: auto?.order ?? pending.numG };
+    lastResult = null;
+    report.hidden = true;
+    drawChart();
     runBtn.disabled = true;
     runBtn.textContent = 'Solving…';
     progressFill.style.width = '0%';
@@ -919,19 +997,21 @@ import '../../styles/lab.css';
 
   document.getElementById('dl-csv')!.addEventListener('click', () => {
     if (!lastResult) return;
-    const p = readParams();
+    const { params: p, checks } = lastResult;
     const lines = [
       `# RCWA 1D grating — period=${p.period} nm, thickness=${p.thickness} nm, ridge width=${p.ridgeWidth} nm`,
-      `# θ=${p.theta}°, polarization=${p.polarization}, harmonics=${p.numG}`,
+      `# θ=${p.theta}°, polarization=${p.polarization}, harmonics=${checks ? 'auto' : p.numG}, factorization=${p.factorization}`,
       `# ε_top=${p.epsTop[0]}+${p.epsTop[1]}i, ε_ridge=${p.epsRidge[0]}+${p.epsRidge[1]}i, ε_groove=${p.epsGroove[0]}+${p.epsGroove[1]}i, ε_sub=${p.epsSub[0]}+${p.epsSub[1]}i`,
       '# Generated by NanophotonicsLab (nanophotonicslab.com)',
-      'wavelength_nm,R,T,R+T',
+      'wavelength_nm,R,T,R+T' + (checks ? ',harmonics,order_check,max_delta_25_51,max_delta_51_101' : ''),
     ];
     for (let i = 0; i < lastResult.wavelengths.length; i++) {
       const lam = lastResult.wavelengths[i];
       const R = lastResult.R[i];
       const T = lastResult.T[i];
-      lines.push(`${lam.toFixed(4)},${R.toFixed(6)},${T.toFixed(6)},${(R+T).toFixed(6)}`);
+      const c = checks?.[i];
+      lines.push(`${lam.toFixed(4)},${R.toFixed(6)},${T.toFixed(6)},${(R+T).toFixed(6)}` +
+        (c ? `,${c.order},${c.status},${c.d51},${c.d101 ?? ''}` : ''));
     }
     downloadBlob(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), 'rcwa_spectrum.csv');
   });
@@ -939,7 +1019,7 @@ import '../../styles/lab.css';
   // Share button
   const shareBtn = document.getElementById('share-btn')!;
   function serializeState(): string {
-    const ids = ['p-period','p-thickness','p-width','p-numg','p-theta','p-pol','p-lmin','p-lmax','p-npts',
+    const ids = ['p-method','p-period','p-thickness','p-width','p-numg','p-theta','p-pol','p-lmin','p-lmax','p-npts',
       'p-eps-top-re','p-eps-top-im','p-eps-ridge-re','p-eps-ridge-im',
       'p-eps-groove-re','p-eps-groove-im','p-eps-sub-re','p-eps-sub-im'];
     const p = new URLSearchParams();
@@ -970,6 +1050,20 @@ import '../../styles/lab.css';
 
   // Init
   restoreState();
+  function syncMethod() {
+    if (!method.value) method.value = 'stock';
+    const automatic = method.value === 'li-auto';
+    document.getElementById('order-rules')!.hidden = !automatic;
+    harmonics.disabled = automatic;
+    harmonics.parentElement!.style.display = automatic ? 'none' : '';
+    const note = document.getElementById('method-note')!;
+    note.hidden = method.value === 'stock';
+    note.textContent = automatic
+      ? 'Compares 25 and 51 harmonics for each wavelength. Checks selected points at 101, including all metal TM candidates. For passive gratings only. Near resonances, check results manually.'
+      : 'Uses Li factorization without smoothing. Accuracy can vary near metal resonances.';
+  }
+  method.addEventListener('change', syncMethod);
+  syncMethod();
   const polarization = document.getElementById('p-pol') as HTMLSelectElement;
   const tmCaution = document.getElementById('tm-caution')!;
   function syncCaution() {
