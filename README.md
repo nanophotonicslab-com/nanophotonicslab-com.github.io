@@ -46,7 +46,7 @@ Eighteen tools, grouped the way the site groups them.
 Plus a [Methods Assistant](https://nanophotonicslab.com/lab/assistant/), semantic search over
 computational-photonics notes, run locally in the browser.
 
-Every tool carries a maturity badge (**Stable** / **Beta** / **Experimental**; definitions and
+Every tool carries a maturity badge (**Mature** / **Stable** / **Beta**; definitions and
 the evidence behind each one in `src/lib/maturity.ts`), an information box stating its model,
 assumptions and limitations, and export to PNG, CSV and a
 shareable permalink that encodes the whole parameter set in the URL — open one and you get
@@ -109,7 +109,7 @@ The BEM solver has been compared with exact Mie theory for spheres and with Bemp
 meshes, for one gold nanorod; RCWA rests
 on the upstream validation of `inkstone`; Electrostatics-FD carries its own pytest suite, plus
 `npm run check:wheel`, which fails when the committed wheel no longer matches its sources.
-All three are marked *Experimental* for that reason.
+All three are marked *Beta* for that reason.
 
 ## Methods assistant — offline pipeline
 

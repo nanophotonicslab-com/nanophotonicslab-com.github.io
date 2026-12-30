@@ -10,20 +10,20 @@ export type Maturity = 'stable' | 'beta' | 'experimental';
 
 export const MATURITY: Record<Maturity, { label: string; definition: string }> = {
   stable: {
-    label: 'Stable',
+    label: 'Mature',
     definition:
       'The physics and the interface have settled: the model is validated against an independent '
       + 'reference, the controls and the export format are not expected to change, and further work '
       + 'on the tool is additive.',
   },
   beta: {
-    label: 'Beta',
+    label: 'Stable',
     definition:
       'The physics is implemented and checked, but the tool is still growing: views, presets or '
       + 'parameters may be added, and details of the interface may still move.',
   },
   experimental: {
-    label: 'Experimental',
+    label: 'Beta',
     definition:
       'One of the newest or heaviest tools, whose scope is still being established or whose '
       + 'practical range is bounded by the browser itself. Results are meaningful, but the tool '

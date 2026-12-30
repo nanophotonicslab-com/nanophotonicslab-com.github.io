@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MATURITY_LEVELS, TOOL_MATURITY } from './maturity';
+import { MATURITY, MATURITY_LEVELS, TOOL_MATURITY } from './maturity';
 import { TOOL_VERSIONS } from './tool-versions';
 
 const slugs = Object.keys(TOOL_MATURITY);
@@ -35,7 +35,8 @@ describe('maturity registry', () => {
   });
 
   // The manuscript and the README quote these numbers: changing a label means changing them too.
-  it('counts 19 tools: 4 stable, 10 beta, 5 experimental', () => {
+  it('counts 19 tools: 4 Mature, 10 Stable, 5 Beta', () => {
+    expect(MATURITY_LEVELS.map(level => MATURITY[level].label)).toEqual(['Mature', 'Stable', 'Beta']);
     const count = (family?: string) => MATURITY_LEVELS.map(level =>
       slugs.filter(s => TOOL_MATURITY[s].level === level && (!family || TOOL_MATURITY[s].family === family)).length);
     expect(count()).toEqual([4, 10, 5]);
